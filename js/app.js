@@ -269,13 +269,6 @@
     }
   }
 
-  function handleNoteInput(qid, val) {
-    clearAutoNext();
-    if (val.trim()) state.notes[qid] = val;
-    else delete state.notes[qid];
-    STORE.saveState(state);
-  }
-
   // ---------------- MOCK EXAM ENGINE (CH.01 ONLY) ----------------
   function stopMockTimer() {
     if (ui.mock.timerId) {
@@ -296,6 +289,10 @@
     ui.mock.judgeCount = jCount;
     ui.mock.durationMin = dur;
     ui.mock.questions = [...singles.slice(0, sCount), ...judges.slice(0, jCount)];
+    ui.mock.optionsMap = {};
+    ui.mock.questions.forEach((q) => {
+      ui.mock.optionsMap[q.id] = prepareDisplayOptions(q);
+    });
     ui.mock.answers = {};
     ui.mock.cursor = 0;
     ui.mock.remainingSec = dur * 60;
@@ -486,7 +483,7 @@
           <div class="shortcut-hint">
             <div><kbd>1</kbd>-<kbd>5</kbd> 或 <kbd>A</kbd>-<kbd>E</kbd> 选择选项</div>
             <div><kbd>T</kbd>/<kbd>F</kbd> 判断对错 · <kbd>Enter</kbd>/<kbd>Space</kbd> 确认/下一题</div>
-            <div><kbd>←</kbd>/<kbd>→</kbd> 切题 · <kbd>S</kbd> 收藏 · <kbd>N</kbd> 写笔记</div>
+            <div><kbd>←</kbd>/<kbd>→</kbd> 切题 · <kbd>S</kbd> 收藏/取消</div>
           </div>
         </div>
       </aside>
@@ -509,7 +506,6 @@
     }
 
     const typeLabel = q.type === "single" ? "单选题" : q.type === "multi" ? "多选题" : "判断题";
-    const noteVal = state.notes[q.id] || "";
     const isStarred = !!state.favorites[q.id];
     const inWrongBook = !!state.wrongBook[q.id];
     const sourceBadge =
@@ -624,14 +620,6 @@
                   <button class="btn-primary" data-action="next-q">下一题 [Enter] →</button>
                 </div>`
           }
-        </div>
-
-        <div class="note-box">
-          <div class="note-header mono">
-            <span>PERSONAL MNEMONIC // 个人速记口诀 [N]</span>
-            <span>自动保存本地</span>
-          </div>
-          <textarea id="note-textarea" class="note-input" data-qid="${q.id}" placeholder="写一句自己的口诀、易混点提示...">${escapeHtml(noteVal)}</textarea>
         </div>
       </div>
     `;
@@ -758,7 +746,6 @@
                     const isStarred = !!state.favorites[q.id];
                     const wb = state.wrongBook[q.id];
                     const ansText = q.type === "judge" ? (q.answer === "T" ? "正确（√）" : "错误（×）") : q.answer;
-                    const note = state.notes[q.id];
                     return `
                       <div class="notebook-card">
                         <div class="notebook-card-head">
@@ -802,11 +789,6 @@
                           </div>
                           <div class="explain-body" style="font-size:13px;">${escapeHtml(q.explanation || "暂无解析")}</div>
                         </div>
-                        ${
-                          note
-                            ? `<div style="font-size:12px;color:#fcd34d;padding-left:2px;">📝 个人速记：${escapeHtml(note)}</div>`
-                            : ""
-                        }
                       </div>
                     `;
                   })
@@ -906,12 +888,12 @@
             <div class="q-stem">${escapeHtml(q.stem)}</div>
 
             <div class="options-list">
-              ${q.options
+              ${(ui.mock.optionsMap && ui.mock.optionsMap[q.id] ? ui.mock.optionsMap[q.id] : prepareDisplayOptions(q))
                 .map((opt) => {
-                  const isSel = picked === opt.key;
-                  const kLbl = q.type === "judge" ? (opt.key === "T" ? "√" : "×") : opt.key;
+                  const isSel = picked === opt.origKey;
+                  const kLbl = q.type === "judge" ? (opt.origKey === "T" ? "√" : "×") : opt.dispKey;
                   return `
-                    <button class="opt-btn ${isSel ? "selected" : ""}" data-action="mock-pick" data-key="${opt.key}">
+                    <button class="opt-btn ${isSel ? "selected" : ""}" data-action="mock-pick" data-key="${opt.origKey}">
                       <span class="keycap mono">${kLbl}</span>
                       <span class="opt-text">${escapeHtml(opt.text)}</span>
                     </button>
@@ -1229,10 +1211,6 @@
       ${renderSettingsModal()}
     `;
 
-    const noteEl = document.getElementById("note-textarea");
-    if (noteEl) {
-      noteEl.addEventListener("input", (e) => handleNoteInput(e.target.dataset.qid, e.target.value));
-    }
     const importEl = document.getElementById("import-json-input");
     if (importEl) {
       importEl.addEventListener("change", handleImportJson);
@@ -1468,12 +1446,6 @@
       if (!q) return;
       const key = e.key.toUpperCase();
 
-      if (key === "N") {
-        e.preventDefault();
-        const el = document.getElementById("note-textarea");
-        if (el) el.focus();
-        return;
-      }
       if (key === "S") {
         e.preventDefault();
         const starred = STORE.toggleFavorite(state, q.id);
