@@ -13,6 +13,7 @@
   --border-strong: #323946;
 
   --text-primary: #f3f4f6;
+  --text-strong: #ffffff;
   --text-secondary: #9ca3af;
   --text-muted: #6b7280;
 
@@ -40,6 +41,108 @@ body[data-channel="multi"] {
   --ch-accent-dim: rgba(56, 189, 248, 0.14);
   --ch-accent-glow: rgba(56, 189, 248, 0.45);
   --ch-accent-ink: #08121a;
+}
+
+/* Light Theme (白色模式) */
+body[data-theme="light"] {
+  --bg-void: #eef0f3;
+  --bg-grid: #f5f6f8;
+  --bg-panel: #ffffff;
+  --bg-panel-elev: #ffffff;
+  --bg-inset: #f3f4f6;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+
+  --text-primary: #1f2937;
+  --text-strong: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+
+  --ch-accent: #d97706;
+  --ch-accent-dim: rgba(217, 119, 6, 0.1);
+  --ch-accent-glow: rgba(217, 119, 6, 0.25);
+  --ch-accent-ink: #ffffff;
+
+  --sig-ok: #059669;
+  --sig-ok-dim: rgba(5, 150, 105, 0.1);
+  --sig-err: #dc2626;
+  --sig-err-dim: rgba(220, 38, 38, 0.09);
+  --sig-cyan: #0284c7;
+  --sig-cyan-dim: rgba(2, 132, 199, 0.1);
+}
+
+body[data-theme="light"][data-channel="multi"] {
+  --ch-accent: #0284c7;
+  --ch-accent-dim: rgba(2, 132, 199, 0.1);
+  --ch-accent-glow: rgba(2, 132, 199, 0.25);
+  --ch-accent-ink: #ffffff;
+}
+
+body[data-theme="light"] .telemetry-bar {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+body[data-theme="light"] .keycap {
+  background: #e5e7eb;
+  color: #374151;
+}
+body[data-theme="light"] .opt-btn:hover:not(:disabled) {
+  background: #f9fafb;
+}
+body[data-theme="light"] .explain-box {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+body[data-theme="light"] .explain-box.err-tone {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+body[data-theme="light"] .explain-box.err-tone .explain-head {
+  color: #b45309;
+}
+body[data-theme="light"] .sandbox-banner {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+  color: #0369a1;
+}
+body[data-theme="light"] .wrong-count-pill,
+body[data-theme="light"] .q-acc-pill.low {
+  color: #dc2626;
+}
+body[data-theme="light"] .q-acc-pill.mid {
+  color: #b45309;
+}
+body[data-theme="light"] .locked-pill {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+body[data-theme="light"] .progress-track {
+  background: #e5e7eb;
+}
+body[data-theme="light"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+body[data-theme="light"] .toast {
+  background: #111827;
+  color: #ffffff;
+}
+body[data-theme="light"] .channel-btn.active-exam {
+  background: #d97706;
+  color: #ffffff;
+}
+body[data-theme="light"] .channel-btn.active-multi {
+  background: #0284c7;
+  color: #ffffff;
+}
+body[data-theme="light"] .channel-btn:hover {
+  color: var(--text-strong);
+}
+body[data-theme="light"] .icon-btn:hover {
+  color: var(--text-strong);
+}
+body[data-theme="light"] .q-meta-note {
+  background: #fffbeb;
+  color: #92400e;
 }
 
 * {
@@ -113,7 +216,7 @@ button, input, textarea, select {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #fff;
+  color: var(--text-strong);
 }
 
 .rhythm-pill {
@@ -335,7 +438,7 @@ button, input, textarea, select {
 .q-stem {
   font-size: 17px;
   line-height: 1.72;
-  color: #f9fafb;
+  color: var(--text-strong);
   font-weight: 500;
   margin: 18px 0 20px;
   word-break: break-word;
@@ -591,7 +694,7 @@ button, input, textarea, select {
   font-size: 18px;
   font-weight: 700;
   margin-top: 3px;
-  color: #fff;
+  color: var(--text-strong);
 }
 
 .metric-value.ok { color: var(--sig-ok); }
@@ -940,7 +1043,7 @@ body[data-channel="multi"] .home-hero {
 .home-hero-title {
   font-size: 19px;
   font-weight: 700;
-  color: #fff;
+  color: var(--text-strong);
   margin: 0 0 6px;
 }
 
@@ -1034,7 +1137,7 @@ body[data-channel="multi"] .home-hero {
 .explain-body {
   font-size: 13.5px;
   line-height: 1.65;
-  color: #e5e7eb;
+  color: var(--text-primary);
 }
 
 /* Star / Favorite Toggle Button */
