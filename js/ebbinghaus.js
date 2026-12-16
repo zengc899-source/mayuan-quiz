@@ -11,6 +11,7 @@
     return {
       version: 3,
       settings: {
+        theme: "dark", // 'dark' | 'light'
         autoNextOnCorrect: false,
         shuffleOptions: true,
         autoRemoveWrongOnCorrect: false,
