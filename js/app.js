@@ -429,8 +429,20 @@
     `;
   }
 
+  function getQuestionAccuracy(qid) {
+    const rec = state.progress[ui.channel][qid];
+    if (!rec) return { attempts: 0, correct: 0, wrong: 0, pct: null, tone: "" };
+    const correct = rec.correctCount || 0;
+    const wrong = rec.wrongCount || 0;
+    const attempts = correct + wrong;
+    if (attempts === 0) return { attempts: 0, correct: 0, wrong: 0, pct: null, tone: "" };
+    const pct = Math.round((correct / attempts) * 100);
+    const tone = pct >= 80 ? "high" : pct >= 50 ? "mid" : "low";
+    return { attempts, correct, wrong, pct, tone };
+  }
+
   function renderSidebar(stats, q) {
-    const rec = q ? state.progress[ui.channel][q.id] : null;
+    const acc = q ? getQuestionAccuracy(q.id) : null;
     const progressPct = stats.total ? Math.round((stats.studied / stats.total) * 100) : 0;
 
     return `
@@ -468,11 +480,20 @@
             ? `<div class="panel panel-compact">
                 <div class="scope-title mono">
                   <span>THIS QUESTION</span>
-                  <span>${state.wrongBook[q.id] ? "在错题册中" : rec ? "已做过" : "新题"}</span>
+                  <span style="color:${acc.pct === null ? "var(--text-muted)" : acc.pct >= 80 ? "var(--sig-ok)" : acc.pct >= 50 ? "#fbbf24" : "var(--sig-err)"};font-weight:700;">
+                    ${acc.pct === null ? "首次作答" : `本题正确率 ${acc.pct}%`}
+                  </span>
                 </div>
+                ${
+                  acc.pct !== null
+                    ? `<div class="progress-track" style="height:6px;margin-bottom:9px;">
+                        <div class="progress-fill" style="width:${acc.pct}%;background:${acc.pct >= 80 ? "var(--sig-ok)" : acc.pct >= 50 ? "#f59e0b" : "var(--sig-err)"};"></div>
+                      </div>`
+                    : ""
+                }
                 <div class="mono" style="font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between;">
-                  <span>历史答对 <strong style="color:var(--sig-ok);">${rec ? rec.correctCount || 0 : 0}</strong> 次</span>
-                  <span>历史答错 <strong style="color:var(--sig-err);">${rec ? rec.wrongCount || 0 : 0}</strong> 次</span>
+                  <span>历史答对 <strong style="color:var(--sig-ok);">${acc.correct}</strong> 次</span>
+                  <span>历史答错 <strong style="color:var(--sig-err);">${acc.wrong}</strong> 次</span>
                 </div>
               </div>`
             : ""
@@ -508,6 +529,7 @@
     const typeLabel = q.type === "single" ? "单选题" : q.type === "multi" ? "多选题" : "判断题";
     const isStarred = !!state.favorites[q.id];
     const inWrongBook = !!state.wrongBook[q.id];
+    const acc = getQuestionAccuracy(q.id);
     const sourceBadge =
       ui.session.source === "mixed"
         ? "全库打乱混合"
@@ -535,6 +557,9 @@
             <button class="btn-ghost" style="padding:3px 9px;font-size:11.5px;" data-action="go-home">← 返回主页</button>
             <span class="q-tag accent mono">${typeLabel}</span>
             <span class="q-tag">${escapeHtml(q.chapterTitle)}</span>
+            <span class="q-acc-pill mono ${acc.tone}">
+              ${acc.pct === null ? "本题：新题" : `本题正确率 ${acc.pct}% (${acc.correct}/${acc.attempts})`}
+            </span>
             ${sourceBadge ? `<span class="q-tag">${sourceBadge}</span>` : ""}
             ${ui.session.submitted ? `<span class="locked-pill mono">已作答 · 锁定</span>` : ""}
           </div>
@@ -625,53 +650,107 @@
     `;
   }
 
+  function filterChannelQuestions(qs) {
+    const store = state.progress[ui.channel];
+    let out = qs;
+    if (ui.channel === "exam" && ui.session.filterType !== "all") {
+      out = out.filter((q) => q.type === ui.session.filterType);
+    }
+    if (ui.session.filterStatus === "unseen") {
+      out = out.filter((q) => !store[q.id]);
+    } else if (ui.session.filterStatus === "wrong") {
+      out = out.filter((q) => state.wrongBook[q.id]);
+    }
+    return out;
+  }
+
   function renderChaptersOverview() {
     const chQsAll = getChannelQuestions();
     const store = state.progress[ui.channel];
+    const filteredAll = filterChannelQuestions(chQsAll);
+    const isFiltered =
+      (ui.channel === "exam" && ui.session.filterType !== "all") ||
+      ui.session.filterStatus !== "all";
+
+    const statusCounts = {
+      all: (ui.channel === "exam" && ui.session.filterType !== "all"
+        ? chQsAll.filter((q) => q.type === ui.session.filterType)
+        : chQsAll
+      ).length,
+      unseen: (ui.channel === "exam" && ui.session.filterType !== "all"
+        ? chQsAll.filter((q) => q.type === ui.session.filterType)
+        : chQsAll
+      ).filter((q) => !store[q.id]).length,
+      wrong: (ui.channel === "exam" && ui.session.filterType !== "all"
+        ? chQsAll.filter((q) => q.type === ui.session.filterType)
+        : chQsAll
+      ).filter((q) => state.wrongBook[q.id]).length,
+    };
 
     return `
-      <div class="panel" style="display:flex;flex-direction:column;gap:16px;">
-        <div class="panel-header">
+      <div class="panel" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="panel-header" style="gap:10px;">
           <div class="filter-row">
-            <span class="mono" style="margin-right:4px;">筛选：</span>
+            <span class="mono" style="margin-right:2px;">题型：</span>
             ${
               ui.channel === "exam"
-                ? ["all:全部题型", "single:仅单选", "judge:仅判断"]
+                ? ["all:全部", "single:单选", "judge:判断"]
                     .map((item) => {
                       const [val, lbl] = item.split(":");
                       return `<button class="chip-btn ${ui.session.filterType === val ? "active" : ""}" data-action="set-filter-type" data-val="${val}">${lbl}</button>`;
                     })
                     .join("")
-                : `<span class="q-tag accent">仅多选题</span>`
+                : `<span class="q-tag accent">仅多选</span>`
             }
           </div>
           <div class="filter-row">
-            ${["all:全部状态", "unseen:未做", "wrong:错题册中"]
-              .map((item) => {
-                const [val, lbl] = item.split(":");
-                return `<button class="chip-btn ${ui.session.filterStatus === val ? "active" : ""}" data-action="set-filter-status" data-val="${val}">${lbl}</button>`;
-              })
+            <span class="mono" style="margin-right:2px;">范围：</span>
+            ${[
+              ["all", `全部 (${statusCounts.all})`],
+              ["unseen", `未做 (${statusCounts.unseen})`],
+              ["wrong", `错题册 (${statusCounts.wrong})`],
+            ]
+              .map(
+                ([val, lbl]) =>
+                  `<button class="chip-btn ${ui.session.filterStatus === val ? "active" : ""}" data-action="set-filter-status" data-val="${val}">${lbl}</button>`
+              )
               .join("")}
           </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--bg-inset);border:1px solid var(--border-subtle);border-radius:9px;padding:10px 14px;">
+          <div class="mono" style="font-size:12px;color:var(--text-secondary);">
+            ${
+              isFiltered
+                ? `当前筛选命中 <strong style="color:var(--ch-accent);font-size:13.5px;">${filteredAll.length}</strong> 题 · 点下方对应章节开刷，或直接刷全部命中题`
+                : `共 ${chQsAll.length} 题 · 点击任意章节开始刷题`
+            }
+          </div>
+          <button class="btn-primary" style="padding:7px 13px;font-size:12px;" data-action="open-chapter" data-chapter="" ${filteredAll.length === 0 ? "disabled" : ""}>
+            ${isFiltered ? `直接刷筛选出的 ${filteredAll.length} 题 →` : `按顺序刷全部 ${filteredAll.length} 题 →`}
+          </button>
         </div>
 
         <div class="chapter-grid">
           ${BANK.chapters
             .map((ch) => {
               const qs = chQsAll.filter((q) => q.chapterId === ch.id);
+              const matched = filterChannelQuestions(qs);
               const studied = qs.filter((q) => store[q.id]).length;
               const wrong = qs.filter((q) => state.wrongBook[q.id]).length;
               const pct = qs.length ? Math.round((studied / qs.length) * 100) : 0;
               return `
-                <button class="chapter-card" data-action="open-chapter" data-chapter="${ch.id}">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                <button class="chapter-card" data-action="open-chapter" data-chapter="${ch.id}" ${matched.length === 0 ? "disabled" : ""}>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                     <span class="mono" style="font-size:12px;color:var(--ch-accent);font-weight:700;">${ch.short}</span>
-                    <span class="mono" style="font-size:11px;color:var(--text-muted);">${studied}/${qs.length} 题</span>
+                    <span class="chapter-match-pill mono ${matched.length === 0 ? "zero" : ""}">
+                      ${matched.length === 0 ? "0 题" : isFiltered ? `命中 ${matched.length} 题` : `${qs.length} 题`}
+                    </span>
                   </div>
                   <div style="font-size:13.5px;font-weight:600;color:#fff;line-height:1.4;">${escapeHtml(ch.title.replace(/^[^·]+·\s*/, ""))}</div>
                   <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
                   <div class="mono" style="font-size:11px;color:var(--text-secondary);display:flex;justify-content:space-between;">
-                    <span>未做 ${qs.length - studied}</span>
+                    <span>已刷 ${studied}/${qs.length}</span>
                     <span>错题 ${wrong}</span>
                   </div>
                 </button>
