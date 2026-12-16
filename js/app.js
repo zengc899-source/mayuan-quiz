@@ -574,14 +574,6 @@
               </div>`
             : ""
         }
-
-        <div class="panel panel-compact desktop-only">
-          <div class="scope-title"><span>快捷键</span></div>
-          <div class="shortcut-hint">
-            <div><kbd>1</kbd>-<kbd>5</kbd> 选答案 · <kbd>回车</kbd> 确认/下一题</div>
-            <div><kbd>←</kbd>/<kbd>→</kbd> 切题 · <kbd>S</kbd> 收藏</div>
-          </div>
-        </div>
       </aside>
     `;
   }
@@ -1585,65 +1577,6 @@
         ui.mock.reviewFilter = target.dataset.val;
         render();
         break;
-    }
-  });
-
-  // ---------------- KEYBOARD SHORTCUTS ----------------
-  document.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) || "";
-    if (tag === "TEXTAREA" || tag === "INPUT") {
-      if (e.key === "Escape") e.target.blur();
-      return;
-    }
-    if (ui.showSettings) {
-      if (e.key === "Escape") {
-        ui.showSettings = false;
-        render();
-      }
-      return;
-    }
-
-    if (ui.mode === "mixed" || ui.mode === "chapters") {
-      const q = currentQuestion();
-      if (!q) return;
-      const key = e.key.toUpperCase();
-
-      if (key === "S") {
-        e.preventDefault();
-        const starred = STORE.toggleFavorite(state, q.id);
-        showToast(starred ? "★ 已加入收藏夹" : "已取消收藏");
-        render();
-        return;
-      }
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        moveQuestion(-1);
-        return;
-      }
-      if (e.key === "ArrowRight" && ui.session.submitted) {
-        e.preventDefault();
-        moveQuestion(1);
-        return;
-      }
-
-      if (!ui.session.submitted) {
-        if (q.type === "judge") {
-          if (key === "T" || key === "1" || key === "A") { e.preventDefault(); handleOptionClick("T"); }
-          else if (key === "F" || key === "2" || key === "B") { e.preventDefault(); handleOptionClick("F"); }
-        } else {
-          const mapIdx = { "1": 0, "2": 1, "3": 2, "4": 3, "5": 4, A: 0, B: 1, C: 2, D: 3, E: 4 };
-          if (key in mapIdx && ui.session.displayOptions[mapIdx[key]]) {
-            e.preventDefault();
-            handleOptionClick(ui.session.displayOptions[mapIdx[key]].origKey);
-          } else if (q.type === "multi" && (e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
-            evaluateCurrentAnswer();
-          }
-        }
-      } else if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        moveQuestion(1);
-      }
     }
   });
 
