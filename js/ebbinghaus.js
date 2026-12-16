@@ -9,10 +9,10 @@
 
   function defaultState() {
     return {
-      version: 2,
+      version: 3,
       settings: {
         autoNextOnCorrect: false,
-        shuffleOptions: false,
+        shuffleOptions: true,
         autoRemoveWrongOnCorrect: false,
       },
       // Strictly separated progress stores
@@ -37,7 +37,13 @@
       const merged = {
         ...base,
         ...parsed,
-        settings: { ...base.settings, ...(parsed.settings || {}) },
+        version: 3,
+        settings: {
+          ...base.settings,
+          ...(parsed.settings || {}),
+          // Upgrade older v1/v2 saves to default shuffleOptions = true
+          ...((parsed.version || 1) < 3 ? { shuffleOptions: true } : {}),
+        },
         progress: {
           exam: (parsed.progress && parsed.progress.exam) || {},
           multi: (parsed.progress && parsed.progress.multi) || {},
