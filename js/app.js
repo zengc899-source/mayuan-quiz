@@ -366,20 +366,20 @@
       <header class="telemetry-bar">
         <div class="brand-group">
           <span class="status-led"></span>
-          <span class="brand-title mono">OBSIDIAN // 马原刷题</span>
+          <span class="brand-title">马原刷题</span>
         </div>
 
         <div class="channel-switch" role="tablist">
           <button class="channel-btn ${ui.channel === "exam" ? "active-exam" : ""}" data-action="switch-channel" data-channel="exam">
-            <span class="mono">CH.01</span> 期末主信道（单+判）
+            期末必考（单选+判断）
           </button>
           <button class="channel-btn ${ui.channel === "multi" ? "active-multi" : ""}" data-action="switch-channel" data-channel="multi">
-            <span class="mono">CH.02</span> 多选沙盒（不考）
+            多选练习（不考）
           </button>
         </div>
 
         <div class="bar-actions">
-          <button class="icon-btn mono" data-action="open-settings">⚙ 设置 / 备份</button>
+          <button class="icon-btn" data-action="open-settings">⚙ 设置</button>
         </div>
       </header>
     `;
@@ -391,39 +391,34 @@
       ${
         !isExam
           ? `<div class="sandbox-banner">
-              <div><strong class="mono">ISOLATED SANDBOX // NON-EXAM</strong> · 独立多选题模块（共 ${MULTI_QUESTIONS.length} 题），进度、错题册与收藏夹完全隔离，不污染期末主考区。</div>
-              <span class="mono" style="color:#38bdf8;">CH.02 ACTIVE</span>
+              <div><strong>多选独立区</strong> · 期末不考，进度与错题均与主考区完全分开（共 ${MULTI_QUESTIONS.length} 题）。</div>
             </div>`
           : ""
       }
       <div class="mode-strip">
         <div class="mode-tabs">
           <button class="mode-tab ${ui.mode === "home" ? "active" : ""}" data-action="switch-mode" data-mode="home">
-            <span>主页总览</span>
+            <span>主页</span>
           </button>
           <button class="mode-tab ${ui.mode === "mixed" && ui.session.source !== "wrongbook" && ui.session.source !== "favorites" ? "active" : ""}" data-action="switch-mode" data-mode="mixed">
-            <span>全部混合刷题</span>
-            <span class="badge-count mono">未做 ${stats.unseen}</span>
+            <span>混合刷题</span>
+            <span class="badge-count">${stats.unseen}</span>
           </button>
           <button class="mode-tab ${ui.mode === "wrongbook" || (ui.mode === "mixed" && ui.session.source === "wrongbook") ? "active" : ""}" data-action="switch-mode" data-mode="wrongbook">
             <span>错题册</span>
-            <span class="badge-count mono">${stats.wrongBookCount}</span>
+            <span class="badge-count">${stats.wrongBookCount}</span>
           </button>
           <button class="mode-tab ${ui.mode === "favorites" || (ui.mode === "mixed" && ui.session.source === "favorites") ? "active" : ""}" data-action="switch-mode" data-mode="favorites">
             <span>收藏夹</span>
-            <span class="badge-count mono">${stats.favCount}</span>
+            <span class="badge-count">${stats.favCount}</span>
           </button>
           ${
             isExam
               ? `<button class="mode-tab ${ui.mode === "mock" ? "active" : ""}" data-action="switch-mode" data-mode="mock">
-                  <span>考前模拟考</span>
-                  <span class="badge-count mono">单+判</span>
+                  <span>模拟考</span>
                 </button>`
               : ""
           }
-        </div>
-        <div class="mono" style="font-size:12px;color:var(--text-secondary);">
-          ${isExam ? "期末考库" : "多选沙盒"}：已刷 <strong style="color:#fff;">${stats.studied}</strong> / ${stats.total} 题
         </div>
       </div>
     `;
@@ -448,29 +443,29 @@
     return `
       <aside class="sidebar-stack">
         <div class="panel panel-compact">
-          <div class="scope-title mono">
-            <span>STUDY TELEMETRY</span>
-            <span style="color:var(--ch-accent);">${progressPct}%</span>
+          <div class="scope-title">
+            <span>刷题统计</span>
+            <span style="color:var(--ch-accent);">${stats.studied}/${stats.total}（${progressPct}%）</span>
           </div>
-          <div class="progress-track" style="height:7px;margin-bottom:12px;">
+          <div class="progress-track" style="height:6px;margin-bottom:12px;">
             <div class="progress-fill" style="width:${progressPct}%"></div>
           </div>
           <div class="metric-grid">
             <div class="metric-cell">
-              <div class="metric-label mono">总正确率</div>
-              <div class="metric-value ok mono">${stats.accuracy}%</div>
+              <div class="metric-label">总正确率</div>
+              <div class="metric-value ok">${stats.accuracy}%</div>
             </div>
             <div class="metric-cell">
-              <div class="metric-label mono">今日已刷</div>
-              <div class="metric-value accent mono">${stats.todayCount}</div>
+              <div class="metric-label">今日已刷</div>
+              <div class="metric-value accent">${stats.todayCount}</div>
             </div>
             <div class="metric-cell">
-              <div class="metric-label mono">错题册</div>
-              <div class="metric-value mono" style="color:var(--sig-err);">${stats.wrongBookCount}</div>
+              <div class="metric-label">错题册</div>
+              <div class="metric-value" style="color:var(--sig-err);">${stats.wrongBookCount}</div>
             </div>
             <div class="metric-cell">
-              <div class="metric-label mono">收藏夹</div>
-              <div class="metric-value mono" style="color:#fbbf24;">${stats.favCount}</div>
+              <div class="metric-label">收藏夹</div>
+              <div class="metric-value" style="color:#fbbf24;">${stats.favCount}</div>
             </div>
           </div>
         </div>
@@ -478,33 +473,32 @@
         ${
           q
             ? `<div class="panel panel-compact">
-                <div class="scope-title mono">
-                  <span>THIS QUESTION</span>
+                <div class="scope-title">
+                  <span>本题记录</span>
                   <span style="color:${acc.pct === null ? "var(--text-muted)" : acc.pct >= 80 ? "var(--sig-ok)" : acc.pct >= 50 ? "#fbbf24" : "var(--sig-err)"};font-weight:700;">
-                    ${acc.pct === null ? "首次作答" : `本题正确率 ${acc.pct}%`}
+                    ${acc.pct === null ? "首次作答" : `正确率 ${acc.pct}%`}
                   </span>
                 </div>
                 ${
                   acc.pct !== null
-                    ? `<div class="progress-track" style="height:6px;margin-bottom:9px;">
+                    ? `<div class="progress-track" style="height:5px;margin-bottom:9px;">
                         <div class="progress-fill" style="width:${acc.pct}%;background:${acc.pct >= 80 ? "var(--sig-ok)" : acc.pct >= 50 ? "#f59e0b" : "var(--sig-err)"};"></div>
                       </div>`
                     : ""
                 }
-                <div class="mono" style="font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between;">
-                  <span>历史答对 <strong style="color:var(--sig-ok);">${acc.correct}</strong> 次</span>
-                  <span>历史答错 <strong style="color:var(--sig-err);">${acc.wrong}</strong> 次</span>
+                <div style="font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between;">
+                  <span>答对 <strong style="color:var(--sig-ok);">${acc.correct}</strong> 次</span>
+                  <span>答错 <strong style="color:var(--sig-err);">${acc.wrong}</strong> 次</span>
                 </div>
               </div>`
             : ""
         }
 
-        <div class="panel panel-compact">
-          <div class="scope-title mono"><span>KEYBOARD DECK</span></div>
+        <div class="panel panel-compact desktop-only">
+          <div class="scope-title"><span>快捷键</span></div>
           <div class="shortcut-hint">
-            <div><kbd>1</kbd>-<kbd>5</kbd> 或 <kbd>A</kbd>-<kbd>E</kbd> 选择选项</div>
-            <div><kbd>T</kbd>/<kbd>F</kbd> 判断对错 · <kbd>Enter</kbd>/<kbd>Space</kbd> 确认/下一题</div>
-            <div><kbd>←</kbd>/<kbd>→</kbd> 切题 · <kbd>S</kbd> 收藏/取消</div>
+            <div><kbd>1</kbd>-<kbd>5</kbd> 选答案 · <kbd>回车</kbd> 确认/下一题</div>
+            <div><kbd>←</kbd>/<kbd>→</kbd> 切题 · <kbd>S</kbd> 收藏</div>
           </div>
         </div>
       </aside>
@@ -554,20 +548,19 @@
       <div class="panel">
         <div class="panel-header">
           <div class="q-meta-tags">
-            <button class="btn-ghost" style="padding:3px 9px;font-size:11.5px;" data-action="go-home">← 返回主页</button>
-            <span class="q-tag accent mono">${typeLabel}</span>
-            <span class="q-tag">${escapeHtml(q.chapterTitle)}</span>
-            <span class="q-acc-pill mono ${acc.tone}">
-              ${acc.pct === null ? "本题：新题" : `本题正确率 ${acc.pct}% (${acc.correct}/${acc.attempts})`}
+            <button class="btn-ghost" style="padding:3px 9px;font-size:11.5px;" data-action="go-home">← 主页</button>
+            <span class="q-tag accent">${typeLabel}</span>
+            <span class="q-tag">${escapeHtml(q.chapterShort)}</span>
+            <span class="q-acc-pill ${acc.tone}">
+              ${acc.pct === null ? "新题" : `正确率 ${acc.pct}% (${acc.correct}/${acc.attempts})`}
             </span>
-            ${sourceBadge ? `<span class="q-tag">${sourceBadge}</span>` : ""}
-            ${ui.session.submitted ? `<span class="locked-pill mono">已作答 · 锁定</span>` : ""}
+            ${ui.session.submitted ? `<span class="locked-pill">已作答</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
-            <button class="star-btn ${isStarred ? "starred" : ""}" data-action="toggle-star" data-qid="${q.id}" title="快捷键 S">
+            <button class="star-btn ${isStarred ? "starred" : ""}" data-action="toggle-star" data-qid="${q.id}">
               ${isStarred ? "★ 已收藏" : "☆ 收藏"}
             </button>
-            <div class="mono" style="color:var(--ch-accent);font-weight:700;">
+            <div style="color:var(--ch-accent);font-weight:700;">
               ${ui.session.cursor + 1} / ${ui.session.queue.length}
             </div>
           </div>
@@ -605,9 +598,9 @@
         ${
           ui.session.submitted && q.explanation
             ? `<div class="explain-box ${ui.session.isCorrect ? "" : "err-tone"}">
-                <div class="explain-head mono">
-                  <span>EXPLANATION // 考点速记解析</span>
-                  <span>标准答案：${answerDisplay}</span>
+                <div class="explain-head">
+                  <span>考点解析</span>
+                  <span>答案：${answerDisplay}</span>
                 </div>
                 <div class="explain-body">${escapeHtml(q.explanation)}</div>
               </div>`
@@ -620,29 +613,28 @@
               ? q.type === "multi"
                 ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                      ${ui.session.cursor > 0 ? `<button class="btn-ghost" data-action="prev-q">← 上一题</button>` : ""}
-                     <span class="mono" style="font-size:12px;color:var(--text-muted);">已选 ${ui.session.selected.size} 项</span>
+                     <span style="font-size:12px;color:var(--text-muted);">已选 ${ui.session.selected.size} 项</span>
                    </div>
-                   <button class="btn-primary" data-action="submit-multi" ${ui.session.selected.size === 0 ? "disabled" : ""}>核对多选答案 [Enter]</button>`
-                : `<div class="mono" style="font-size:12px;color:var(--text-muted);">点击选项或按键盘快捷键极速作答</div>
-                   <div style="display:flex;gap:8px;">
+                   <button class="btn-primary" data-action="submit-multi" ${ui.session.selected.size === 0 ? "disabled" : ""}>确认答案</button>`
+                : `<div style="display:flex;gap:8px;">
                      ${ui.session.cursor > 0 ? `<button class="btn-ghost" data-action="prev-q">← 上一题</button>` : ""}
-                     <button class="btn-ghost" data-action="next-q">跳过 →</button>
-                   </div>`
-              : `<div class="signal-readout mono ${ui.session.isCorrect ? "ok" : "err"}">
+                   </div>
+                   <button class="btn-ghost" data-action="next-q">跳过 →</button>`
+              : `<div class="signal-readout ${ui.session.isCorrect ? "ok" : "err"}">
                   ${
                     ui.session.isCorrect
-                      ? `● 回答正确`
-                      : `▲ 回答错误 · 正确答案：${answerDisplay}（已收录错题册）`
+                      ? `✓ 回答正确`
+                      : `✗ 回答错误 · 正确答案：${answerDisplay}`
                   }
                 </div>
                 <div class="tune-group">
                   ${ui.session.cursor > 0 ? `<button class="btn-ghost" data-action="prev-q">← 上一题</button>` : ""}
                   ${
                     ui.session.isCorrect && inWrongBook
-                      ? `<button class="btn-ghost active-ok" data-action="remove-wrong" data-qid="${q.id}">已掌握 · 移出错题册</button>`
+                      ? `<button class="btn-ghost active-ok" data-action="remove-wrong" data-qid="${q.id}">移出错题册</button>`
                       : ""
                   }
-                  <button class="btn-primary" data-action="next-q">下一题 [Enter] →</button>
+                  <button class="btn-primary" data-action="next-q">下一题 →</button>
                 </div>`
           }
         </div>
@@ -768,7 +760,7 @@
     const list = isWrong
       ? getChannelWrongQuestions(ui.wrongFilterChapter, ui.wrongSort)
       : getChannelFavoriteQuestions();
-    const title = isWrong ? "错题册模块 // 之前做过的错题汇总" : "收藏夹 // 重点题目收藏";
+    const title = isWrong ? "错题册" : "收藏夹";
 
     if ((isWrong && allWrong.length === 0) || (!isWrong && list.length === 0)) {
       return `
@@ -884,8 +876,8 @@
         <div class="workspace-grid">
           <div class="panel" style="display:flex;flex-direction:column;gap:16px;">
             <div class="panel-header">
-              <span class="mono" style="color:var(--ch-accent);font-weight:700;">MOCK EXAM // 期末全真模拟配置</span>
-              <span class="mono">仅抽 CH.01 单选 + 判断（不含多选）</span>
+              <span style="color:var(--ch-accent);font-weight:700;">期末模拟考设置</span>
+              <span>仅抽单选与判断（不含多选）</span>
             </div>
 
             <div class="setting-row">
@@ -921,7 +913,7 @@
           </div>
 
           <aside class="panel panel-compact">
-            <div class="scope-title mono"><span>RECENT MOCK SCORES</span></div>
+            <div class="scope-title"><span>最近模考记录</span></div>
             ${
               state.mockHistory.length === 0
                 ? `<div style="font-size:12.5px;color:var(--text-muted);padding:16px 0;">暂无模考记录，考完第一场后这里会记录你的成绩趋势。</div>`
@@ -995,8 +987,8 @@
 
           <aside class="sidebar-stack">
             <div class="panel panel-compact">
-              <div class="scope-title mono">
-                <span>EXAM TIMER</span>
+              <div class="scope-title">
+                <span>剩余时间</span>
                 <span>已答 ${answeredCount}/${ui.mock.questions.length}</span>
               </div>
               <div id="mock-timer-readout" class="mono" style="font-size:28px;font-weight:800;color:var(--ch-accent);letter-spacing:0.06em;">
@@ -1027,7 +1019,7 @@
       <div class="panel" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--border-subtle);">
           <div>
-            <div class="mono" style="font-size:12px;color:var(--text-secondary);">MOCK EXAM REPORT</div>
+            <div style="font-size:12px;color:var(--text-secondary);">模拟考成绩</div>
             <div class="mono" style="font-size:32px;font-weight:800;color:${sum.score >= 80 ? "var(--sig-ok)" : "var(--ch-accent)"};">
               ${sum.score} <span style="font-size:14px;color:var(--text-secondary);">分（答对 ${sum.correct}/${sum.total} · 用时 ${formatClock(sum.durationSec)}）</span>
             </div>
@@ -1095,116 +1087,70 @@
 
   function renderHomeDashboard(stats) {
     const isExam = ui.channel === "exam";
-    const progressPct = stats.total ? Math.round((stats.studied / stats.total) * 100) : 0;
 
     return `
       <div class="home-stack">
-        <!-- All-Mixed Hero Card -->
+        <!-- Clean All-Mixed Hero -->
         <section class="home-hero">
-          <div class="home-hero-grid">
-            <div>
-              <div class="mono" style="font-size:11.5px;color:var(--ch-accent);letter-spacing:0.08em;">
-                ${isExam ? "CH.01 // 全库打乱混合 · 单选 + 判断（310 题）" : "CH.02 // 全部多选打乱混合 · 非考沙盒（110 题）"}
-              </div>
-              <h1 class="home-hero-title">
-                ${isExam ? "全部章节打乱混合刷题" : "全部多选题打乱混合专练"}
-              </h1>
-              <p class="home-hero-desc">
-                ${
-                  isExam
-                    ? "跨 8 个章节彻底打乱出题，每题答完立刻展示简洁考点解析；做错自动收入独立错题册，返回上一题只读锁定不可重做。"
-                    : "独立于期末主进度的多选题专练，全库打乱出题，错题与收藏均独立保存。"
-                }
-              </p>
-              <div class="home-hero-actions">
-                <button class="btn-primary" data-action="start-mixed-unseen">
-                  全部混合刷题（优先未做打乱） →
-                </button>
-                <button class="btn-ghost" data-action="start-mixed-random">
-                  全库纯随机乱序刷
-                </button>
-              </div>
-            </div>
-
-            <div class="panel panel-compact" style="background:rgba(16,19,24,0.85);">
-              <div class="scope-title mono">
-                <span>PROGRESS OVERVIEW</span>
-                <span style="color:var(--sig-ok);">正确率 ${stats.accuracy}%</span>
-              </div>
-              <div class="progress-track" style="height:7px;margin-bottom:10px;">
-                <div class="progress-fill" style="width:${progressPct}%"></div>
-              </div>
-              <div class="metric-grid">
-                <div class="metric-cell">
-                  <div class="metric-label mono">已刷进度</div>
-                  <div class="metric-value accent mono">${stats.studied}/${stats.total}</div>
-                </div>
-                <div class="metric-cell">
-                  <div class="metric-label mono">待攻克错题</div>
-                  <div class="metric-value mono" style="color:var(--sig-err);">${stats.wrongBookCount}</div>
-                </div>
-              </div>
-            </div>
+          <div>
+            <h1 class="home-hero-title">
+              ${isExam ? "全部混合刷题" : "多选混合刷题"}
+            </h1>
+            <p class="home-hero-desc">
+              已刷 ${stats.studied}/${stats.total} 题 · 正确率 ${stats.accuracy}% · 今日已刷 ${stats.todayCount} 题
+            </p>
+          </div>
+          <div class="home-hero-actions">
+            <button class="btn-primary" data-action="start-mixed-unseen">
+              混合刷题（优先未做） →
+            </button>
+            <button class="btn-ghost" data-action="start-mixed-random">
+              全库随机刷
+            </button>
           </div>
         </section>
 
-        <!-- Standalone Modules Row: Wrong Book + Favorites + Mock -->
+        <!-- Clean 3 Quick Cards -->
         <div class="home-quick-row cols-3">
-          <button class="quick-card" style="border-color:rgba(239,68,68,0.35);background:linear-gradient(135deg, rgba(239,68,68,0.08), var(--bg-panel));" data-action="switch-mode" data-mode="wrongbook">
+          <button class="quick-card" style="border-color:rgba(239,68,68,0.32);" data-action="switch-mode" data-mode="wrongbook">
             <div>
-              <div class="mono" style="font-size:11px;color:var(--sig-err);">WRONG BOOK MODULE</div>
-              <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">错题册模块（${stats.wrongBookCount} 题）</div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">按章筛选 · 背题看解析 · 一键打乱重刷</div>
+              <div style="font-size:15px;font-weight:700;color:#fff;">错题册（${stats.wrongBookCount} 题）</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">看解析背题 · 打乱重刷</div>
             </div>
-            <span class="mono" style="color:var(--sig-err);font-size:18px;">→</span>
+            <span style="color:var(--sig-err);font-size:16px;">→</span>
           </button>
 
           <button class="quick-card" data-action="switch-mode" data-mode="favorites">
             <div>
-              <div class="mono" style="font-size:11px;color:#fbbf24;">FAVORITES</div>
-              <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">我的收藏夹（${stats.favCount} 题）</div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">重点易混题速览与专项巩固</div>
+              <div style="font-size:15px;font-weight:700;color:#fff;">收藏夹（${stats.favCount} 题）</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">重点题速览与巩固</div>
             </div>
-            <span class="mono" style="color:#fbbf24;font-size:18px;">→</span>
+            <span style="color:#fbbf24;font-size:16px;">→</span>
           </button>
 
           ${
             isExam
               ? `<button class="quick-card" data-action="switch-mode" data-mode="mock">
                   <div>
-                    <div class="mono" style="font-size:11px;color:var(--ch-accent);">MOCK EXAM</div>
-                    <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">考前全真模拟考</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">单选+判断倒计时 · 错题自动入册</div>
+                    <div style="font-size:15px;font-weight:700;color:#fff;">期末模拟考</div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">限时测验 · 错题自动入册</div>
                   </div>
-                  <span class="mono" style="color:var(--ch-accent);font-size:18px;">→</span>
+                  <span style="color:var(--ch-accent);font-size:16px;">→</span>
                 </button>`
               : `<button class="quick-card" data-action="switch-channel" data-channel="exam">
                   <div>
-                    <div class="mono" style="font-size:11px;color:#f59e0b;">CH.01 // EXAM CORE</div>
-                    <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">切回期末主信道</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">单选 + 判断 310 题期末必考区</div>
+                    <div style="font-size:15px;font-weight:700;color:#fff;">返回期末必考区</div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">单选 + 判断共 310 题</div>
                   </div>
-                  <span class="mono" style="color:#f59e0b;font-size:18px;">→</span>
+                  <span style="color:#f59e0b;font-size:16px;">→</span>
                 </button>`
           }
         </div>
 
-        ${
-          isExam
-            ? `<button class="quick-card cyan-accent" data-action="switch-channel" data-channel="multi">
-                <div>
-                  <div class="mono" style="font-size:11px;color:var(--sig-cyan);">ISOLATED // NON-EXAM SANDBOX</div>
-                  <div style="font-size:14.5px;font-weight:700;color:#fff;margin-top:2px;">多选拓展模块（110 题 · 期末不考 · 独立进度隔离）</div>
-                </div>
-                <span class="mono" style="color:var(--sig-cyan);font-size:18px;">→</span>
-              </button>`
-            : ""
-        }
-
-        <!-- Chapter Selection Grid -->
+        <!-- Chapter Selection -->
         <section>
           <div class="home-section-head">
-            <span class="mono" style="font-size:12px;color:var(--ch-accent);font-weight:700;">CHAPTERS // 选择章节专项刷题</span>
+            <span style="font-size:13px;color:var(--text-secondary);font-weight:700;">按章节刷题</span>
           </div>
           ${renderChaptersOverview()}
         </section>
@@ -1219,7 +1165,7 @@
       <div class="modal-backdrop" data-action="close-settings-backdrop">
         <div class="modal-card">
           <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);">
-            <strong class="mono">SYSTEM CONFIG & BACKUP</strong>
+            <strong>设置与备份</strong>
             <button class="icon-btn" data-action="close-settings">✕</button>
           </div>
 
