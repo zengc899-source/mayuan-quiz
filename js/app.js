@@ -17,6 +17,7 @@
 
   const EXAM_QUESTIONS = BANK.questions.filter((q) => q.type === "single" || q.type === "judge");
   const MULTI_QUESTIONS = BANK.questions.filter((q) => q.type === "multi");
+  const QUESTION_MAP = Object.fromEntries(BANK.questions.map((q) => [q.id, q]));
 
   let state = STORE.loadState();
 
@@ -33,10 +34,11 @@
 
     // Active study session
     session: {
+      key: null,
+      label: "",
       source: "mixed", // 'mixed' | 'random' | 'chapter' | 'wrongbook' | 'favorites'
       chapterId: null,
       filterType: "all",   // 'all' | 'single' | 'judge'
-      filterStatus: "all", // 'all' | 'unseen' | 'wrong'
       queue: [],
       cursor: 0,
       displayOptions: [],
@@ -116,11 +118,62 @@
     }));
   }
 
-  function initSessionQueue(source, queue, extra = {}) {
+  function persistActiveSession() {
+    if (!ui.session.key || ui.session.queue.length === 0) return;
+    if (ui.session.cursor >= ui.session.queue.length) {
+      STORE.clearSessionSnapshot(state, ui.channel, ui.session.key);
+      return;
+    }
+    STORE.saveSessionSnapshot(state, ui.channel, ui.session.key, {
+      key: ui.session.key,
+      label: ui.session.label,
+      source: ui.session.source,
+      chapterId: ui.session.chapterId,
+      queueIds: ui.session.queue.map((q) => q.id),
+      cursor: ui.session.cursor,
+      history: ui.session.history,
+      optionsCache: ui.session.optionsCache,
+    });
+  }
+
+  function restoreSessionSnapshot(key) {
+    const snap = state.sessions && state.sessions[key];
+    if (!snap || !Array.isArray(snap.queueIds) || snap.queueIds.length === 0) return false;
+    const queue = snap.queueIds.map((id) => QUESTION_MAP[id]).filter(Boolean);
+    if (queue.length === 0 || snap.cursor >= queue.length) return false;
+
+    clearAutoNext();
+    const cursor = Math.max(0, Math.min(snap.cursor || 0, queue.length - 1));
+    const optionsCache = snap.optionsCache || {};
+    if (!optionsCache[cursor]) optionsCache[cursor] = prepareDisplayOptions(queue[cursor]);
+    const history = snap.history || {};
+    const saved = history[cursor];
+
+    ui.session = {
+      ...ui.session,
+      key,
+      label: snap.label || "继续刷题",
+      source: snap.source || "mixed",
+      chapterId: snap.chapterId ?? null,
+      queue,
+      cursor,
+      displayOptions: optionsCache[cursor],
+      optionsCache,
+      history,
+      selected: saved ? new Set(saved.selected) : new Set(),
+      submitted: !!saved,
+      isCorrect: saved ? !!saved.isCorrect : false,
+    };
+    return true;
+  }
+
+  function initSessionQueue(key, label, source, queue, extra = {}) {
     clearAutoNext();
     const firstOpts = prepareDisplayOptions(queue[0]);
     ui.session = {
       ...ui.session,
+      key,
+      label,
       source,
       chapterId: extra.chapterId ?? null,
       queue,
@@ -132,27 +185,50 @@
       submitted: false,
       isCorrect: false,
     };
+    persistActiveSession();
   }
 
-  function startMixedSession(prioritizeUnseen = true) {
+  function startMixedSession(prioritizeUnseen = true, forceFresh = false) {
+    const key = `${ui.channel}:${prioritizeUnseen ? "mixed" : "random"}`;
+    const label = prioritizeUnseen ? "全部混合刷题" : "全库随机刷题";
+    if (!forceFresh && restoreSessionSnapshot(key)) {
+      return;
+    }
     const qs = STORE.buildMixedQueue(state, ui.channel, getChannelQuestions(), prioritizeUnseen);
-    initSessionQueue(prioritizeUnseen ? "mixed" : "random", qs);
+    initSessionQueue(key, label, prioritizeUnseen ? "mixed" : "random", qs);
   }
 
-  function startChapterSession(chapterId) {
+  function startChapterSession(chapterId, modeKind = "normal", forceFresh = false) {
+    const chObj = BANK.chapters.find((c) => c.id === chapterId);
+    const chName = chObj ? chObj.short : "全部章节";
+    const typeTag = ui.channel === "exam" ? ui.session.filterType : "multi";
+    const key = `${ui.channel}:ch:${chapterId || "all"}:${typeTag}:${modeKind}`;
+
+    if (!forceFresh && restoreSessionSnapshot(key)) {
+      return;
+    }
+
     const store = state.progress[ui.channel];
     let qs = getChannelQuestions().filter((q) => !chapterId || q.chapterId === chapterId);
-
     if (ui.channel === "exam" && ui.session.filterType !== "all") {
       qs = qs.filter((q) => q.type === ui.session.filterType);
     }
-    if (ui.session.filterStatus === "unseen") {
-      qs = qs.filter((q) => !store[q.id]);
-    } else if (ui.session.filterStatus === "wrong") {
-      qs = qs.filter((q) => state.wrongBook[q.id]);
+
+    let label = chName;
+    if (modeKind === "wrong") {
+      qs = shuffleArray(qs.filter((q) => state.wrongBook[q.id]));
+      label = `${chName} · 错题`;
+    } else if (modeKind === "unseen") {
+      const unseen = qs.filter((q) => !store[q.id]);
+      qs = unseen.length > 0 ? unseen : qs;
+      label = `${chName} · 未做`;
     }
 
-    initSessionQueue("chapter", qs, { chapterId });
+    if (qs.length === 0) {
+      showToast("该条件下暂无题目");
+      return;
+    }
+    initSessionQueue(key, label, "chapter", qs, { chapterId });
   }
 
   function getChannelWrongQuestions(chapterFilter = "all", sortMode = "recent") {
@@ -185,8 +261,10 @@
       showToast(kind === "wrongbook" ? "当前筛选下暂无错题" : "当前信道暂无收藏题目");
       return;
     }
+    const key = `${ui.channel}:${kind}`;
+    const label = kind === "wrongbook" ? "错题册重刷" : "收藏夹重刷";
     ui.mode = "mixed";
-    initSessionQueue(kind, shuffleArray(list));
+    initSessionQueue(key, label, kind, shuffleArray(list));
     render();
   }
 
@@ -200,6 +278,7 @@
     if (nextIdx < 0) return;
     if (nextIdx >= ui.session.queue.length) {
       ui.session.cursor = ui.session.queue.length;
+      persistActiveSession();
       render();
       return;
     }
@@ -221,6 +300,7 @@
       ui.session.submitted = false;
       ui.session.isCorrect = false;
     }
+    persistActiveSession();
     render();
   }
 
@@ -242,6 +322,7 @@
       submitted: true,
       isCorrect,
     };
+    persistActiveSession();
 
     render();
 
@@ -556,7 +637,10 @@
             </span>
             ${ui.session.submitted ? `<span class="locked-pill">已作答</span>` : ""}
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn-ghost" style="padding:4px 9px;font-size:11.5px;" data-action="restart-session" title="保留历史统计，重新开始本轮">
+              重开本轮
+            </button>
             <button class="star-btn ${isStarred ? "starred" : ""}" data-action="toggle-star" data-qid="${q.id}">
               ${isStarred ? "★ 已收藏" : "☆ 收藏"}
             </button>
@@ -642,110 +726,107 @@
     `;
   }
 
-  function filterChannelQuestions(qs) {
-    const store = state.progress[ui.channel];
-    let out = qs;
-    if (ui.channel === "exam" && ui.session.filterType !== "all") {
-      out = out.filter((q) => q.type === ui.session.filterType);
-    }
-    if (ui.session.filterStatus === "unseen") {
-      out = out.filter((q) => !store[q.id]);
-    } else if (ui.session.filterStatus === "wrong") {
-      out = out.filter((q) => state.wrongBook[q.id]);
-    }
-    return out;
-  }
-
   function renderChaptersOverview() {
     const chQsAll = getChannelQuestions();
     const store = state.progress[ui.channel];
-    const filteredAll = filterChannelQuestions(chQsAll);
-    const isFiltered =
-      (ui.channel === "exam" && ui.session.filterType !== "all") ||
-      ui.session.filterStatus !== "all";
-
-    const statusCounts = {
-      all: (ui.channel === "exam" && ui.session.filterType !== "all"
-        ? chQsAll.filter((q) => q.type === ui.session.filterType)
-        : chQsAll
-      ).length,
-      unseen: (ui.channel === "exam" && ui.session.filterType !== "all"
-        ? chQsAll.filter((q) => q.type === ui.session.filterType)
-        : chQsAll
-      ).filter((q) => !store[q.id]).length,
-      wrong: (ui.channel === "exam" && ui.session.filterType !== "all"
-        ? chQsAll.filter((q) => q.type === ui.session.filterType)
-        : chQsAll
-      ).filter((q) => state.wrongBook[q.id]).length,
-    };
+    const typeTag = ui.channel === "exam" ? ui.session.filterType : "multi";
 
     return `
-      <div class="panel" style="display:flex;flex-direction:column;gap:14px;">
-        <div class="panel-header" style="gap:10px;">
-          <div class="filter-row">
-            <span class="mono" style="margin-right:2px;">题型：</span>
-            ${
-              ui.channel === "exam"
-                ? ["all:全部", "single:单选", "judge:判断"]
+      <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
+        ${
+          ui.channel === "exam"
+            ? `<div class="panel-header" style="padding-bottom:10px;">
+                <div class="filter-row">
+                  <span style="margin-right:4px;">题型：</span>
+                  ${["all:全部题型", "single:仅单选", "judge:仅判断"]
                     .map((item) => {
                       const [val, lbl] = item.split(":");
                       return `<button class="chip-btn ${ui.session.filterType === val ? "active" : ""}" data-action="set-filter-type" data-val="${val}">${lbl}</button>`;
                     })
-                    .join("")
-                : `<span class="q-tag accent">仅多选</span>`
-            }
-          </div>
-          <div class="filter-row">
-            <span class="mono" style="margin-right:2px;">范围：</span>
-            ${[
-              ["all", `全部 (${statusCounts.all})`],
-              ["unseen", `未做 (${statusCounts.unseen})`],
-              ["wrong", `错题册 (${statusCounts.wrong})`],
-            ]
-              .map(
-                ([val, lbl]) =>
-                  `<button class="chip-btn ${ui.session.filterStatus === val ? "active" : ""}" data-action="set-filter-status" data-val="${val}">${lbl}</button>`
-              )
-              .join("")}
-          </div>
-        </div>
+                    .join("")}
+                </div>
+                <span style="font-size:12px;color:var(--text-muted);">退出自动保存进度，下次接着刷</span>
+              </div>`
+            : ""
+        }
 
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--bg-inset);border:1px solid var(--border-subtle);border-radius:9px;padding:10px 14px;">
-          <div class="mono" style="font-size:12px;color:var(--text-secondary);">
-            ${
-              isFiltered
-                ? `当前筛选命中 <strong style="color:var(--ch-accent);font-size:13.5px;">${filteredAll.length}</strong> 题 · 点下方对应章节开刷，或直接刷全部命中题`
-                : `共 ${chQsAll.length} 题 · 点击任意章节开始刷题`
-            }
-          </div>
-          <button class="btn-primary" style="padding:7px 13px;font-size:12px;" data-action="open-chapter" data-chapter="" ${filteredAll.length === 0 ? "disabled" : ""}>
-            ${isFiltered ? `直接刷筛选出的 ${filteredAll.length} 题 →` : `按顺序刷全部 ${filteredAll.length} 题 →`}
-          </button>
-        </div>
-
-        <div class="chapter-grid">
+        <div class="chapter-list">
           ${BANK.chapters
             .map((ch) => {
-              const qs = chQsAll.filter((q) => q.chapterId === ch.id);
-              const matched = filterChannelQuestions(qs);
+              let qs = chQsAll.filter((q) => q.chapterId === ch.id);
+              if (ui.channel === "exam" && ui.session.filterType !== "all") {
+                qs = qs.filter((q) => q.type === ui.session.filterType);
+              }
               const studied = qs.filter((q) => store[q.id]).length;
+              const unseen = qs.length - studied;
               const wrong = qs.filter((q) => state.wrongBook[q.id]).length;
+
+              let chCorrect = 0;
+              let chAttempts = 0;
+              qs.forEach((q) => {
+                const r = store[q.id];
+                if (r) {
+                  chCorrect += r.correctCount || 0;
+                  chAttempts += (r.correctCount || 0) + (r.wrongCount || 0);
+                }
+              });
+              const chAcc = chAttempts > 0 ? Math.round((chCorrect / chAttempts) * 100) : null;
               const pct = qs.length ? Math.round((studied / qs.length) * 100) : 0;
+
+              // Check if there is an unfinished saved session for this chapter
+              const normalKey = `${ui.channel}:ch:${ch.id}:${typeTag}:normal`;
+              const unseenKey = `${ui.channel}:ch:${ch.id}:${typeTag}:unseen`;
+              const savedSnap =
+                (state.sessions && state.sessions[normalKey]) ||
+                (state.sessions && state.sessions[unseenKey]) ||
+                null;
+              const hasResume =
+                savedSnap &&
+                Array.isArray(savedSnap.queueIds) &&
+                savedSnap.cursor < savedSnap.queueIds.length;
+              const resumeMode =
+                state.sessions && state.sessions[normalKey] ? "normal" : "unseen";
+
               return `
-                <button class="chapter-card" data-action="open-chapter" data-chapter="${ch.id}" ${matched.length === 0 ? "disabled" : ""}>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                    <span class="mono" style="font-size:12px;color:var(--ch-accent);font-weight:700;">${ch.short}</span>
-                    <span class="chapter-match-pill mono ${matched.length === 0 ? "zero" : ""}">
-                      ${matched.length === 0 ? "0 题" : isFiltered ? `命中 ${matched.length} 题` : `${qs.length} 题`}
-                    </span>
+                <div class="chapter-row">
+                  <div class="chapter-row-main">
+                    <div class="chapter-row-title">
+                      <span style="color:var(--ch-accent);font-weight:700;font-size:13px;">${ch.short}</span>
+                      <span style="color:#fff;font-weight:600;font-size:14px;">${escapeHtml(ch.title.replace(/^[^·]+·\s*/, ""))}</span>
+                    </div>
+                    <div class="progress-track" style="height:5px;">
+                      <div class="progress-fill" style="width:${pct}%"></div>
+                    </div>
+                    <div class="chapter-row-meta">
+                      <span>已做 ${studied}/${qs.length}</span>
+                      <span>${chAcc === null ? "未作答" : `正确率 ${chAcc}%`}</span>
+                      ${wrong > 0 ? `<span style="color:#fca5a5;">错题 ${wrong}</span>` : ""}
+                    </div>
                   </div>
-                  <div style="font-size:13.5px;font-weight:600;color:#fff;line-height:1.4;">${escapeHtml(ch.title.replace(/^[^·]+·\s*/, ""))}</div>
-                  <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-                  <div class="mono" style="font-size:11px;color:var(--text-secondary);display:flex;justify-content:space-between;">
-                    <span>已刷 ${studied}/${qs.length}</span>
-                    <span>错题 ${wrong}</span>
+
+                  <div class="chapter-row-actions">
+                    ${
+                      hasResume
+                        ? `<button class="btn-primary" style="padding:7px 13px;font-size:12.5px;" data-action="open-chapter" data-chapter="${ch.id}" data-kind="${resumeMode}">
+                            继续刷 (${savedSnap.cursor + 1}/${savedSnap.queueIds.length})
+                          </button>`
+                        : unseen > 0 && studied > 0
+                        ? `<button class="btn-primary" style="padding:7px 13px;font-size:12.5px;" data-action="open-chapter" data-chapter="${ch.id}" data-kind="unseen">
+                            刷未做 (${unseen})
+                          </button>`
+                        : `<button class="btn-primary" style="padding:7px 13px;font-size:12.5px;" data-action="open-chapter" data-chapter="${ch.id}" data-kind="normal">
+                            ${studied === qs.length && qs.length > 0 ? "再刷一遍" : "开始刷题"}
+                          </button>`
+                    }
+                    ${
+                      wrong > 0
+                        ? `<button class="btn-ghost" style="padding:7px 11px;font-size:12px;color:#fca5a5;border-color:rgba(239,68,68,0.4);" data-action="open-chapter" data-chapter="${ch.id}" data-kind="wrong">
+                            刷错题 (${wrong})
+                          </button>`
+                        : ""
+                    }
                   </div>
-                </button>
+                </div>
               `;
             })
             .join("")}
@@ -1087,9 +1168,30 @@
 
   function renderHomeDashboard(stats) {
     const isExam = ui.channel === "exam";
+    const lastKey = state.lastActiveSession && state.lastActiveSession[ui.channel];
+    const lastSnap = lastKey && state.sessions && state.sessions[lastKey];
+    const canResumeLast =
+      lastSnap && Array.isArray(lastSnap.queueIds) && lastSnap.cursor < lastSnap.queueIds.length;
+    const mixedSnap = state.sessions && state.sessions[`${ui.channel}:mixed`];
+    const hasMixedResume =
+      mixedSnap && Array.isArray(mixedSnap.queueIds) && mixedSnap.cursor < mixedSnap.queueIds.length;
 
     return `
       <div class="home-stack">
+        ${
+          canResumeLast
+            ? `<div class="resume-strip">
+                <div>
+                  <div style="font-size:13.5px;font-weight:700;color:#fff;">
+                    上次进度：${escapeHtml(lastSnap.label || "刷题")}（第 ${lastSnap.cursor + 1} / ${lastSnap.queueIds.length} 题）
+                  </div>
+                  <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">已自动保存，点击直接接着上次继续做</div>
+                </div>
+                <button class="btn-primary" data-action="resume-last" data-key="${escapeHtml(lastKey)}">继续上次刷题 →</button>
+              </div>`
+            : ""
+        }
+
         <!-- Clean All-Mixed Hero -->
         <section class="home-hero">
           <div>
@@ -1097,15 +1199,15 @@
               ${isExam ? "全部混合刷题" : "多选混合刷题"}
             </h1>
             <p class="home-hero-desc">
-              已刷 ${stats.studied}/${stats.total} 题 · 正确率 ${stats.accuracy}% · 今日已刷 ${stats.todayCount} 题
+              已刷 ${stats.studied}/${stats.total} 题 · 总正确率 ${stats.accuracy}% · 今日 ${stats.todayCount} 题${isExam && stats.bestMockScore !== null ? ` · 模考最高 ${stats.bestMockScore} 分` : ""}
             </p>
           </div>
           <div class="home-hero-actions">
             <button class="btn-primary" data-action="start-mixed-unseen">
-              混合刷题（优先未做） →
+              ${hasMixedResume ? `继续混合刷题 (${mixedSnap.cursor + 1}/${mixedSnap.queueIds.length}) →` : "开始混合刷题 →"}
             </button>
             <button class="btn-ghost" data-action="start-mixed-random">
-              全库随机刷
+              重新随机打乱
             </button>
           </div>
         </section>
@@ -1297,14 +1399,32 @@
         ui.mode = "home";
         render();
         break;
+      case "resume-last": {
+        const key = target.dataset.key;
+        if (key && restoreSessionSnapshot(key)) {
+          ui.mode = ui.session.source === "chapter" ? "chapters" : "mixed";
+          render();
+        }
+        break;
+      }
+      case "restart-session": {
+        if (!confirm("确认重新开始本轮刷题吗？（你的历史正确率、错题册和收藏夹都会完整保留）")) break;
+        if (ui.session.source === "mixed") startMixedSession(true, true);
+        else if (ui.session.source === "random") startMixedSession(false, true);
+        else if (ui.session.source === "chapter") startChapterSession(ui.session.chapterId, "normal", true);
+        else if (ui.session.source === "wrongbook" || ui.session.source === "favorites") startNotebookDrill(ui.session.source);
+        showToast("已重新打乱开始本轮");
+        render();
+        break;
+      }
       case "start-mixed-unseen":
         ui.mode = "mixed";
-        startMixedSession(true);
+        startMixedSession(true, false);
         render();
         break;
       case "start-mixed-random":
         ui.mode = "mixed";
-        startMixedSession(false);
+        startMixedSession(false, true);
         render();
         break;
       case "switch-mode": {
@@ -1404,7 +1524,7 @@
         break;
       case "open-chapter":
         ui.mode = "chapters";
-        startChapterSession(target.dataset.chapter || null);
+        startChapterSession(target.dataset.chapter || null, target.dataset.kind || "normal", false);
         render();
         break;
       case "start-mock": {
