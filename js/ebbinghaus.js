@@ -23,6 +23,8 @@
       notes: {},      // qid -> string
       favorites: {},  // qid -> timestamp
       wrongBook: {},  // qid -> { count, lastWrongAt }
+      sessions: {},   // sessionKey -> { queueIds, cursor, history, optionsCache, updatedAt }
+      lastActiveSession: { exam: null, multi: null },
       mockHistory: [], // { ts, total, correct, wrongCount, score, durationSec }
       dailyStats: {},  // "YYYY-MM-DD" -> { exam: n, multi: n }
     };
@@ -51,6 +53,11 @@
         notes: parsed.notes || {},
         favorites: parsed.favorites || {},
         wrongBook: parsed.wrongBook || {},
+        sessions: parsed.sessions || {},
+        lastActiveSession: {
+          exam: (parsed.lastActiveSession && parsed.lastActiveSession.exam) || null,
+          multi: (parsed.lastActiveSession && parsed.lastActiveSession.multi) || null,
+        },
         mockHistory: Array.isArray(parsed.mockHistory) ? parsed.mockHistory : [],
         dailyStats: parsed.dailyStats || {},
       };
@@ -193,6 +200,10 @@
     const unseen = questions.length - studied;
     const accuracy = totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 1000) / 10 : 0;
     const todayCount = (state.dailyStats[todayKey()] && state.dailyStats[todayKey()][channel]) || 0;
+    const bestMockScore =
+      state.mockHistory && state.mockHistory.length > 0
+        ? Math.max(...state.mockHistory.map((m) => m.score || 0))
+        : null;
 
     return {
       total: questions.length,
@@ -202,7 +213,26 @@
       wrongBookCount,
       favCount,
       todayCount,
+      bestMockScore,
     };
+  }
+
+  function saveSessionSnapshot(state, channel, key, snapshot) {
+    if (!state.sessions) state.sessions = {};
+    state.sessions[key] = { ...snapshot, updatedAt: Date.now() };
+    if (!state.lastActiveSession) state.lastActiveSession = { exam: null, multi: null };
+    state.lastActiveSession[channel] = key;
+    saveState(state);
+  }
+
+  function clearSessionSnapshot(state, channel, key) {
+    if (state.sessions && state.sessions[key]) {
+      delete state.sessions[key];
+    }
+    if (state.lastActiveSession && state.lastActiveSession[channel] === key) {
+      state.lastActiveSession[channel] = null;
+    }
+    saveState(state);
   }
 
   /**
@@ -236,5 +266,7 @@
     removeFromWrongBook,
     getChannelStats,
     buildMixedQueue,
+    saveSessionSnapshot,
+    clearSessionSnapshot,
   };
 })(window);
