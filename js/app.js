@@ -32,6 +32,13 @@
     wrongFilterChapter: "all",
     wrongSort: "recent", // 'recent' | 'count'
 
+    // Recite (背题) mode state
+    reciteChapter: "all",
+    reciteType: "all",
+    reciteQuery: "",
+    reciteHideAnswer: false,
+    reciteRevealed: new Set(),
+
     // Active study session
     session: {
       key: null,
@@ -484,6 +491,9 @@
           <button class="mode-tab ${ui.mode === "mixed" && ui.session.source !== "wrongbook" && ui.session.source !== "favorites" ? "active" : ""}" data-action="switch-mode" data-mode="mixed">
             <span>混合刷题</span>
             <span class="badge-count">${stats.unseen}</span>
+          </button>
+          <button class="mode-tab ${ui.mode === "recite" ? "active" : ""}" data-action="switch-mode" data-mode="recite">
+            <span>背题</span>
           </button>
           <button class="mode-tab ${ui.mode === "wrongbook" || (ui.mode === "mixed" && ui.session.source === "wrongbook") ? "active" : ""}" data-action="switch-mode" data-mode="wrongbook">
             <span>错题册</span>
@@ -1158,6 +1168,136 @@
     `;
   }
 
+  function renderReciteView() {
+    const chQsAll = getChannelQuestions();
+    const qLower = (ui.reciteQuery || "").trim().toLowerCase();
+    let list = chQsAll;
+
+    if (ui.reciteChapter !== "all") {
+      list = list.filter((q) => q.chapterId === ui.reciteChapter);
+    }
+    if (ui.channel === "exam" && ui.reciteType !== "all") {
+      list = list.filter((q) => q.type === ui.reciteType);
+    }
+    if (qLower) {
+      list = list.filter(
+        (q) =>
+          q.stem.toLowerCase().includes(qLower) ||
+          (q.explanation && q.explanation.toLowerCase().includes(qLower)) ||
+          q.options.some((o) => o.text.toLowerCase().includes(qLower))
+      );
+    }
+
+    return `
+      <div class="panel" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="panel-header">
+          <div class="q-meta-tags">
+            <button class="btn-ghost" style="padding:3px 9px;font-size:11.5px;" data-action="go-home">← 主页</button>
+            <span style="color:var(--ch-accent);font-weight:700;">背题模式（共 ${list.length} 题）</span>
+          </div>
+          <button class="btn-ghost" style="padding:5px 11px;font-size:12px;" data-action="toggle-recite-hide">
+            ${ui.reciteHideAnswer ? "显示全部答案" : "遮住答案自测"}
+          </button>
+        </div>
+
+        <!-- Chapter & Type Filter + Search -->
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div class="filter-row">
+            <button class="chip-btn ${ui.reciteChapter === "all" ? "active" : ""}" data-action="set-recite-chapter" data-val="all">全部 (${chQsAll.length})</button>
+            ${BANK.chapters
+              .map((ch) => {
+                const cnt = chQsAll.filter((q) => q.chapterId === ch.id).length;
+                return `<button class="chip-btn ${ui.reciteChapter === ch.id ? "active" : ""}" data-action="set-recite-chapter" data-val="${ch.id}">${ch.short} (${cnt})</button>`;
+              })
+              .join("")}
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+            ${
+              ui.channel === "exam"
+                ? `<div class="filter-row">
+                    ${["all:全部题型", "single:单选", "judge:判断"]
+                      .map((item) => {
+                        const [val, lbl] = item.split(":");
+                        return `<button class="chip-btn ${ui.reciteType === val ? "active" : ""}" data-action="set-recite-type" data-val="${val}">${lbl}</button>`;
+                      })
+                      .join("")}
+                  </div>`
+                : `<div></div>`
+            }
+            <input id="recite-search-input" type="search" value="${escapeHtml(ui.reciteQuery)}" placeholder="搜索题干或考点关键词..."
+              style="flex:1;min-width:180px;max-width:300px;padding:6px 11px;border-radius:7px;background:var(--bg-inset);border:1px solid var(--border-strong);font-size:12.5px;outline:none;" />
+          </div>
+        </div>
+
+        ${
+          list.length === 0
+            ? `<div class="empty-state" style="padding:28px;">没有找到匹配的题目。</div>`
+            : `<div class="notebook-list">
+                ${list
+                  .map((q, i) => {
+                    const typeLabel = q.type === "single" ? "单选" : q.type === "multi" ? "多选" : "判断";
+                    const isStarred = !!state.favorites[q.id];
+                    const showAns = !ui.reciteHideAnswer || ui.reciteRevealed.has(q.id);
+                    const ansText = q.type === "judge" ? (q.answer === "T" ? "正确（√）" : "错误（×）") : q.answer;
+                    return `
+                      <div class="notebook-card">
+                        <div class="notebook-card-head">
+                          <div class="q-meta-tags">
+                            <span style="color:var(--text-muted);">#${i + 1}</span>
+                            <span class="q-tag accent">${typeLabel}</span>
+                            <span class="q-tag">${escapeHtml(q.chapterShort)}</span>
+                          </div>
+                          <div style="display:flex;gap:6px;align-items:center;">
+                            ${
+                              ui.reciteHideAnswer
+                                ? `<button class="btn-ghost" style="padding:4px 9px;font-size:11.5px;" data-action="toggle-recite-reveal" data-qid="${q.id}">
+                                    ${showAns ? "隐藏答案" : "看答案"}
+                                  </button>`
+                                : ""
+                            }
+                            <button class="star-btn ${isStarred ? "starred" : ""}" data-action="toggle-star" data-qid="${q.id}">
+                              ${isStarred ? "★ 已收藏" : "☆ 收藏"}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style="font-size:15px;line-height:1.62;color:var(--text-strong);font-weight:500;">${escapeHtml(q.stem)}</div>
+
+                        ${
+                          q.type !== "judge"
+                            ? `<div class="notebook-options">
+                                ${q.options
+                                  .map((o) => {
+                                    const isAns = showAns && q.answer.includes(o.key);
+                                    return `<div class="${isAns ? "is-ans" : ""}">${o.key}. ${escapeHtml(o.text)}</div>`;
+                                  })
+                                  .join("")}
+                              </div>`
+                            : ""
+                        }
+
+                        ${
+                          showAns
+                            ? `<div class="explain-box" style="margin-top:2px;padding:10px 12px;">
+                                <div class="explain-head">
+                                  <span>答案：${ansText}</span>
+                                  <span>考点解析</span>
+                                </div>
+                                <div class="explain-body" style="font-size:13px;">${escapeHtml(q.explanation || "暂无解析")}</div>
+                              </div>`
+                            : ""
+                        }
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>`
+        }
+      </div>
+    `;
+  }
+
   function renderHomeDashboard(stats) {
     const isExam = ui.channel === "exam";
     const lastKey = state.lastActiveSession && state.lastActiveSession[ui.channel];
@@ -1200,6 +1340,9 @@
             </button>
             <button class="btn-ghost" data-action="start-mixed-random">
               重新随机打乱
+            </button>
+            <button class="btn-ghost" data-action="switch-mode" data-mode="recite">
+              直接背题（带答案）
             </button>
           </div>
         </section>
@@ -1323,6 +1466,8 @@
     let mainBody = "";
     if (ui.mode === "home") {
       mainBody = renderHomeDashboard(stats);
+    } else if (ui.mode === "recite") {
+      mainBody = renderReciteView();
     } else if (ui.mode === "wrongbook") {
       mainBody = renderNotebookView("wrongbook");
     } else if (ui.mode === "favorites") {
@@ -1345,6 +1490,19 @@
     const importEl = document.getElementById("import-json-input");
     if (importEl) {
       importEl.addEventListener("change", handleImportJson);
+    }
+    const reciteSearchEl = document.getElementById("recite-search-input");
+    if (reciteSearchEl) {
+      reciteSearchEl.addEventListener("input", (e) => {
+        const pos = e.target.selectionStart;
+        ui.reciteQuery = e.target.value;
+        render();
+        const nextEl = document.getElementById("recite-search-input");
+        if (nextEl) {
+          nextEl.focus();
+          if (typeof pos === "number") nextEl.setSelectionRange(pos, pos);
+        }
+      });
     }
   }
 
@@ -1395,6 +1553,9 @@
         ui.channel = ch;
         ui.mode = "home";
         ui.wrongFilterChapter = "all";
+        ui.reciteChapter = "all";
+        ui.reciteType = "all";
+        ui.reciteQuery = "";
         render();
         break;
       }
@@ -1497,6 +1658,26 @@
         if (!qid) break;
         STORE.removeFromWrongBook(state, qid);
         showToast("已从错题册移出");
+        render();
+        break;
+      }
+      case "set-recite-chapter":
+        ui.reciteChapter = target.dataset.val;
+        render();
+        break;
+      case "set-recite-type":
+        ui.reciteType = target.dataset.val;
+        render();
+        break;
+      case "toggle-recite-hide":
+        ui.reciteHideAnswer = !ui.reciteHideAnswer;
+        ui.reciteRevealed = new Set();
+        render();
+        break;
+      case "toggle-recite-reveal": {
+        const qid = target.dataset.qid;
+        if (ui.reciteRevealed.has(qid)) ui.reciteRevealed.delete(qid);
+        else ui.reciteRevealed.add(qid);
         render();
         break;
       }
