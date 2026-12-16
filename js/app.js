@@ -125,6 +125,25 @@
     }));
   }
 
+  /**
+   * Remap hardcoded option letters (A-E) inside explanation/metaNote to match shuffled displayOptions
+   * Uses lookbehind-free regex for 100% mobile WebView compatibility.
+   */
+  function remapExplanationLetters(text, displayOptions) {
+    if (!text || !displayOptions || displayOptions.length === 0) return text;
+    const map = {};
+    let changed = false;
+    displayOptions.forEach((o) => {
+      map[o.origKey] = o.dispKey;
+      if (o.origKey !== o.dispKey) changed = true;
+    });
+    if (!changed) return text;
+    return text.replace(/(^|[^A-Za-z])([A-E]{1,5})(?![A-Za-z])/g, (_, prefix, letters) => {
+      const mapped = letters.split("").map((ch) => map[ch] || ch);
+      return prefix + (mapped.length > 1 ? mapped.sort().join("") : mapped[0]);
+    });
+  }
+
   function persistActiveSession() {
     if (!ui.session.key || ui.session.queue.length === 0) return;
     if (ui.session.cursor >= ui.session.queue.length) {
@@ -653,7 +672,7 @@
         </div>
 
         <div class="q-stem">${escapeHtml(q.stem)}</div>
-        ${q.metaNote ? `<div class="q-meta-note">⚠ ${escapeHtml(q.metaNote)}</div>` : ""}
+        ${q.metaNote ? `<div class="q-meta-note">⚠ ${escapeHtml(remapExplanationLetters(q.metaNote, ui.session.displayOptions))}</div>` : ""}
 
         <div class="options-list">
           ${ui.session.displayOptions
@@ -688,7 +707,7 @@
                   <span>考点解析</span>
                   <span>答案：${answerDisplay}</span>
                 </div>
-                <div class="explain-body">${escapeHtml(q.explanation)}</div>
+                <div class="explain-body">${escapeHtml(remapExplanationLetters(q.explanation, ui.session.displayOptions))}</div>
               </div>`
             : ""
         }
