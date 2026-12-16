@@ -51,10 +51,6 @@ html, body {
   padding: 0;
   min-height: 100%;
   background-color: var(--bg-grid);
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.026) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.026) 1px, transparent 1px);
-  background-size: 24px 24px;
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -283,6 +279,9 @@ button, input, textarea, select {
 @media (max-width: 900px) {
   .workspace-grid {
     grid-template-columns: 1fr;
+  }
+  .desktop-only {
+    display: none;
   }
 }
 
@@ -857,43 +856,39 @@ body[data-channel="multi"] .chapter-match-pill {
 }
 
 .home-hero {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(21, 24, 30, 0.96) 55%);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
   border-radius: 14px;
-  padding: 20px;
+  padding: 20px 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 body[data-channel="multi"] .home-hero {
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(21, 24, 30, 0.96) 55%);
-  border-color: rgba(56, 189, 248, 0.38);
-}
-
-.home-hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: center;
+  border-color: rgba(56, 189, 248, 0.3);
 }
 
 .home-hero-title {
-  font-size: 20px;
-  font-weight: 800;
+  font-size: 19px;
+  font-weight: 700;
   color: #fff;
-  margin: 6px 0 8px;
-  letter-spacing: 0.01em;
+  margin: 0 0 6px;
 }
 
 .home-hero-desc {
   font-size: 13px;
   color: var(--text-secondary);
-  line-height: 1.6;
-  margin: 0 0 16px;
+  line-height: 1.5;
+  margin: 0;
 }
 
 .home-hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 .home-quick-row {
