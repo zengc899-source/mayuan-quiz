@@ -792,7 +792,7 @@
                   <div class="chapter-row-main">
                     <div class="chapter-row-title">
                       <span style="color:var(--ch-accent);font-weight:700;font-size:13px;">${ch.short}</span>
-                      <span style="color:#fff;font-weight:600;font-size:14px;">${escapeHtml(ch.title.replace(/^[^·]+·\s*/, ""))}</span>
+                      <span style="color:var(--text-strong);font-weight:600;font-size:14px;">${escapeHtml(ch.title.replace(/^[^·]+·\s*/, ""))}</span>
                     </div>
                     <div class="progress-track" style="height:5px;">
                       <div class="progress-fill" style="width:${pct}%"></div>
@@ -800,7 +800,7 @@
                     <div class="chapter-row-meta">
                       <span>已做 ${studied}/${qs.length}</span>
                       <span>${chAcc === null ? "未作答" : `正确率 ${chAcc}%`}</span>
-                      ${wrong > 0 ? `<span style="color:#fca5a5;">错题 ${wrong}</span>` : ""}
+                      ${wrong > 0 ? `<span style="color:var(--sig-err);">错题 ${wrong}</span>` : ""}
                     </div>
                   </div>
 
@@ -820,7 +820,7 @@
                     }
                     ${
                       wrong > 0
-                        ? `<button class="btn-ghost" style="padding:7px 11px;font-size:12px;color:#fca5a5;border-color:rgba(239,68,68,0.4);" data-action="open-chapter" data-chapter="${ch.id}" data-kind="wrong">
+                        ? `<button class="btn-ghost" style="padding:7px 11px;font-size:12px;color:var(--sig-err);border-color:rgba(239,68,68,0.4);" data-action="open-chapter" data-chapter="${ch.id}" data-kind="wrong">
                             刷错题 (${wrong})
                           </button>`
                         : ""
@@ -919,7 +919,7 @@
                           </div>
                         </div>
 
-                        <div style="font-size:15px;line-height:1.6;color:#f9fafb;font-weight:500;">${escapeHtml(q.stem)}</div>
+                        <div style="font-size:15px;line-height:1.6;color:var(--text-strong);font-weight:500;">${escapeHtml(q.stem)}</div>
 
                         ${
                           q.type !== "judge"
@@ -1182,7 +1182,7 @@
           canResumeLast
             ? `<div class="resume-strip">
                 <div>
-                  <div style="font-size:13.5px;font-weight:700;color:#fff;">
+                  <div style="font-size:13.5px;font-weight:700;color:var(--text-strong);">
                     上次进度：${escapeHtml(lastSnap.label || "刷题")}（第 ${lastSnap.cursor + 1} / ${lastSnap.queueIds.length} 题）
                   </div>
                   <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">已自动保存，点击直接接着上次继续做</div>
@@ -1216,7 +1216,7 @@
         <div class="home-quick-row cols-3">
           <button class="quick-card" style="border-color:rgba(239,68,68,0.32);" data-action="switch-mode" data-mode="wrongbook">
             <div>
-              <div style="font-size:15px;font-weight:700;color:#fff;">错题册（${stats.wrongBookCount} 题）</div>
+              <div style="font-size:15px;font-weight:700;color:var(--text-strong);">错题册（${stats.wrongBookCount} 题）</div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">看解析背题 · 打乱重刷</div>
             </div>
             <span style="color:var(--sig-err);font-size:16px;">→</span>
@@ -1224,27 +1224,27 @@
 
           <button class="quick-card" data-action="switch-mode" data-mode="favorites">
             <div>
-              <div style="font-size:15px;font-weight:700;color:#fff;">收藏夹（${stats.favCount} 题）</div>
+              <div style="font-size:15px;font-weight:700;color:var(--text-strong);">收藏夹（${stats.favCount} 题）</div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">重点题速览与巩固</div>
             </div>
-            <span style="color:#fbbf24;font-size:16px;">→</span>
+            <span style="color:#d97706;font-size:16px;">→</span>
           </button>
 
           ${
             isExam
               ? `<button class="quick-card" data-action="switch-mode" data-mode="mock">
                   <div>
-                    <div style="font-size:15px;font-weight:700;color:#fff;">期末模拟考</div>
+                    <div style="font-size:15px;font-weight:700;color:var(--text-strong);">期末模拟考</div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">限时测验 · 错题自动入册</div>
                   </div>
                   <span style="color:var(--ch-accent);font-size:16px;">→</span>
                 </button>`
               : `<button class="quick-card" data-action="switch-channel" data-channel="exam">
                   <div>
-                    <div style="font-size:15px;font-weight:700;color:#fff;">返回期末必考区</div>
+                    <div style="font-size:15px;font-weight:700;color:var(--text-strong);">返回期末必考区</div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">单选 + 判断共 310 题</div>
                   </div>
-                  <span style="color:#f59e0b;font-size:16px;">→</span>
+                  <span style="color:#d97706;font-size:16px;">→</span>
                 </button>`
           }
         </div>
@@ -1269,6 +1269,17 @@
           <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);">
             <strong>设置与备份</strong>
             <button class="icon-btn" data-action="close-settings">✕</button>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div style="font-weight:600;">界面颜色主题</div>
+              <div style="font-size:12px;color:var(--text-muted);">支持黑色深色模式与白色浅色模式切换</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="chip-btn ${(s.theme || "dark") === "dark" ? "active" : ""}" data-action="set-theme" data-val="dark">黑色</button>
+              <button class="chip-btn ${s.theme === "light" ? "active" : ""}" data-action="set-theme" data-val="light">白色</button>
+            </div>
           </div>
 
           <div class="setting-row">
@@ -1314,6 +1325,7 @@
 
   function render() {
     document.body.dataset.channel = ui.channel;
+    document.body.dataset.theme = state.settings.theme || "dark";
     const stats = STORE.getChannelStats(state, ui.channel, getChannelQuestions());
 
     let mainBody = "";
@@ -1443,6 +1455,11 @@
       case "close-settings":
       case "close-settings-backdrop":
         ui.showSettings = false;
+        render();
+        break;
+      case "set-theme":
+        state.settings.theme = target.dataset.val === "light" ? "light" : "dark";
+        STORE.saveState(state);
         render();
         break;
       case "toggle-autonext":
