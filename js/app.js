@@ -1,50 +1,50 @@
 /* ==========================================================================
-   OBSIDIAN LAB // 马原刷题引擎主控制器
+   OBSIDIAN // 马原刷题引擎主控制器
+   - CH.01 期末主信道（单选 + 判断）
+   - CH.02 多选沙盒（独立非考区）
+   - 独立错题册模块 / 收藏夹 / 全库打乱混合 / 分章节专项 / 考前模拟考
    ========================================================================== */
 
 (function () {
   const BANK = window.MAYUAN_BANK;
-  const EB = window.EbbinghausEngine;
+  const STORE = window.EbbinghausEngine;
 
-  if (!BANK || !EB) {
+  if (!BANK || !STORE) {
     document.getElementById("app").innerHTML =
-      '<div class="empty-state">题库或记忆引擎加载失败，请确认 data/questions.js 存在。</div>';
+      '<div class="empty-state">题库或存储模块加载失败，请确认 data/questions.js 存在。</div>';
     return;
   }
 
   const EXAM_QUESTIONS = BANK.questions.filter((q) => q.type === "single" || q.type === "judge");
   const MULTI_QUESTIONS = BANK.questions.filter((q) => q.type === "multi");
-  const QUESTION_MAP = Object.fromEntries(BANK.questions.map((q) => [q.id, q]));
 
-  let state = EB.loadState();
+  let state = STORE.loadState();
 
-  // Ephemeral UI / session state
   const ui = {
     channel: "exam", // 'exam' | 'multi'
-    mode: "home", // 'home' | 'ebbinghaus' | 'chapters' | 'wrongbook' | 'favorites' | 'mock'
+    mode: "home",    // 'home' | 'mixed' | 'chapters' | 'wrongbook' | 'favorites' | 'mock'
     showSettings: false,
     toastTimer: null,
     autoNextTimer: null,
 
-    // Active study session (used for ebbinghaus, random, chapter, wrongbook, favorites drills)
+    // Wrong book module filters
+    wrongFilterChapter: "all",
+    wrongSort: "recent", // 'recent' | 'count'
+
+    // Active study session
     session: {
-      source: "ebbinghaus", // 'ebbinghaus' | 'random' | 'chapter' | 'wrongbook' | 'favorites'
+      source: "mixed", // 'mixed' | 'random' | 'chapter' | 'wrongbook' | 'favorites'
       chapterId: null,
       filterType: "all",   // 'all' | 'single' | 'judge'
-      filterStatus: "all", // 'all' | 'unseen' | 'due' | 'wrong'
+      filterStatus: "all", // 'all' | 'unseen' | 'wrong'
       queue: [],
       cursor: 0,
-      isProactive: false,
-      displayOptions: [], // [{ dispKey, origKey, text }]
-      optionsCache: {},   // cursor -> displayOptions (keeps option order stable when going back)
-      history: {},        // cursor -> { selected: [], submitted: true, isCorrect, lastResult, tuneChoice }
+      displayOptions: [],
+      optionsCache: {},
+      history: {}, // cursor -> { selected: [], submitted: true, isCorrect }
       selected: new Set(),
       submitted: false,
       isCorrect: false,
-      lastResult: null, // { prevStage, nextLabel }
-      tuneChoice: null, // null | 'lucky' | 'easy'
-      sessionDone: 0,
-      sessionCorrect: 0,
     },
 
     // Mock exam state (CH.01 exam only)
@@ -54,11 +54,11 @@
       judgeCount: 10,
       durationMin: 30,
       questions: [],
-      answers: {}, // qid -> 'A'|'T'|...
+      answers: {},
       cursor: 0,
       remainingSec: 0,
       timerId: null,
-      reviewFilter: "wrong", // 'wrong' | 'all'
+      reviewFilter: "wrong",
       resultSummary: null,
     },
   };
@@ -84,7 +84,7 @@
     el.className = "toast mono";
     el.textContent = msg;
     document.body.appendChild(el);
-    ui.toastTimer = setTimeout(() => el.remove(), 2400);
+    ui.toastTimer = setTimeout(() => el.remove(), 2200);
   }
 
   function clearAutoNext() {
@@ -109,8 +109,7 @@
       return q.options.map((o) => ({ dispKey: o.key, origKey: o.key, text: o.text }));
     }
     const letters = ["A", "B", "C", "D", "E", "F"];
-    const shuffled = shuffleArray(q.options);
-    return shuffled.map((o, idx) => ({
+    return shuffleArray(q.options).map((o, idx) => ({
       dispKey: letters[idx],
       origKey: o.key,
       text: o.text,
@@ -126,32 +125,22 @@
       chapterId: extra.chapterId ?? null,
       queue,
       cursor: 0,
-      isProactive: !!extra.isProactive,
       displayOptions: firstOpts,
       optionsCache: queue.length ? { 0: firstOpts } : {},
       history: {},
       selected: new Set(),
       submitted: false,
       isCorrect: false,
-      lastResult: null,
-      tuneChoice: null,
     };
   }
 
-  function startEbbinghausSession() {
-    const qs = getChannelQuestions();
-    const built = EB.buildEbbinghausQueue(state, ui.channel, qs);
-    initSessionQueue("ebbinghaus", built.queue, { isProactive: built.isProactive });
-  }
-
-  function startRandomMixedSession() {
-    const qs = shuffleArray(getChannelQuestions());
-    initSessionQueue("random", qs);
+  function startMixedSession(prioritizeUnseen = true) {
+    const qs = STORE.buildMixedQueue(state, ui.channel, getChannelQuestions(), prioritizeUnseen);
+    initSessionQueue(prioritizeUnseen ? "mixed" : "random", qs);
   }
 
   function startChapterSession(chapterId) {
     const store = state.progress[ui.channel];
-    const now = Date.now();
     let qs = getChannelQuestions().filter((q) => !chapterId || q.chapterId === chapterId);
 
     if (ui.channel === "exam" && ui.session.filterType !== "all") {
@@ -159,40 +148,44 @@
     }
     if (ui.session.filterStatus === "unseen") {
       qs = qs.filter((q) => !store[q.id]);
-    } else if (ui.session.filterStatus === "due") {
-      qs = qs.filter((q) => store[q.id] && store[q.id].dueAt <= now);
     } else if (ui.session.filterStatus === "wrong") {
-      qs = qs.filter((q) => store[q.id] && store[q.id].wrongCount > 0);
+      qs = qs.filter((q) => state.wrongBook[q.id]);
     }
 
     initSessionQueue("chapter", qs, { chapterId });
   }
 
-  function getChannelWrongQuestions() {
-    const qs = getChannelQuestions();
-    return qs
-      .filter((q) => state.wrongBook[q.id])
-      .sort((a, b) => {
-        const wa = state.wrongBook[a.id];
-        const wb = state.wrongBook[b.id];
-        return (wb.lastWrongAt || 0) - (wa.lastWrongAt || 0) || (wb.count || 0) - (wa.count || 0);
-      });
+  function getChannelWrongQuestions(chapterFilter = "all", sortMode = "recent") {
+    let qs = getChannelQuestions().filter((q) => state.wrongBook[q.id]);
+    if (chapterFilter && chapterFilter !== "all") {
+      qs = qs.filter((q) => q.chapterId === chapterFilter);
+    }
+    return qs.sort((a, b) => {
+      const wa = state.wrongBook[a.id];
+      const wb = state.wrongBook[b.id];
+      if (sortMode === "count") {
+        return (wb.count || 0) - (wa.count || 0) || (wb.lastWrongAt || 0) - (wa.lastWrongAt || 0);
+      }
+      return (wb.lastWrongAt || 0) - (wa.lastWrongAt || 0) || (wb.count || 0) - (wa.count || 0);
+    });
   }
 
   function getChannelFavoriteQuestions() {
-    const qs = getChannelQuestions();
-    return qs
+    return getChannelQuestions()
       .filter((q) => state.favorites[q.id])
       .sort((a, b) => (state.favorites[b.id] || 0) - (state.favorites[a.id] || 0));
   }
 
   function startNotebookDrill(kind) {
-    const list = kind === "wrongbook" ? getChannelWrongQuestions() : getChannelFavoriteQuestions();
+    const list =
+      kind === "wrongbook"
+        ? getChannelWrongQuestions(ui.wrongFilterChapter, ui.wrongSort)
+        : getChannelFavoriteQuestions();
     if (list.length === 0) {
-      showToast(kind === "wrongbook" ? "当前信道暂无错题" : "当前信道暂无收藏题目");
+      showToast(kind === "wrongbook" ? "当前筛选下暂无错题" : "当前信道暂无收藏题目");
       return;
     }
-    ui.mode = "ebbinghaus";
+    ui.mode = "mixed";
     initSessionQueue(kind, shuffleArray(list));
     render();
   }
@@ -206,12 +199,7 @@
     const nextIdx = ui.session.cursor + delta;
     if (nextIdx < 0) return;
     if (nextIdx >= ui.session.queue.length) {
-      if (ui.session.source === "ebbinghaus") {
-        startEbbinghausSession();
-        showToast("已刷新艾宾浩斯打乱队列");
-      } else {
-        ui.session.cursor = ui.session.queue.length;
-      }
+      ui.session.cursor = ui.session.queue.length;
       render();
       return;
     }
@@ -228,14 +216,10 @@
       ui.session.selected = new Set(saved.selected);
       ui.session.submitted = true;
       ui.session.isCorrect = saved.isCorrect;
-      ui.session.lastResult = saved.lastResult;
-      ui.session.tuneChoice = saved.tuneChoice;
     } else {
       ui.session.selected = new Set();
       ui.session.submitted = false;
       ui.session.isCorrect = false;
-      ui.session.lastResult = null;
-      ui.session.tuneChoice = null;
     }
     render();
   }
@@ -248,38 +232,26 @@
     const pickedOrig = Array.from(ui.session.selected).sort().join("");
     const isCorrect = pickedOrig === q.answer;
 
-    const res = EB.recordAnswer(state, ui.channel, q.id, isCorrect);
+    STORE.recordAnswer(state, ui.channel, q.id, isCorrect);
     ui.session.submitted = true;
     ui.session.isCorrect = isCorrect;
-    ui.session.lastResult = res;
-    ui.session.tuneChoice = null;
-    ui.session.sessionDone++;
-    if (isCorrect) ui.session.sessionCorrect++;
 
     // Persist into session history so navigating back locks this question
     ui.session.history[ui.session.cursor] = {
       selected: Array.from(ui.session.selected),
       submitted: true,
       isCorrect,
-      lastResult: res,
-      tuneChoice: null,
     };
-
-    // If wrong in Ebbinghaus mode, re-queue 3~5 cards later for short-term reinforcement
-    if (!isCorrect && ui.session.source === "ebbinghaus") {
-      const insertAt = Math.min(ui.session.cursor + 4, ui.session.queue.length);
-      ui.session.queue.splice(insertAt, 0, q);
-    }
 
     render();
 
     if (isCorrect && state.settings.autoNextOnCorrect) {
       clearAutoNext();
       ui.autoNextTimer = setTimeout(() => {
-        if (ui.session.submitted && ui.session.isCorrect && !ui.session.tuneChoice) {
+        if (ui.session.submitted && ui.session.isCorrect) {
           moveQuestion(1);
         }
-      }, 650);
+      }, 750);
     }
   }
 
@@ -288,11 +260,8 @@
     if (!q || ui.session.submitted) return;
 
     if (q.type === "multi") {
-      if (ui.session.selected.has(origKey)) {
-        ui.session.selected.delete(origKey);
-      } else {
-        ui.session.selected.add(origKey);
-      }
+      if (ui.session.selected.has(origKey)) ui.session.selected.delete(origKey);
+      else ui.session.selected.add(origKey);
       render();
     } else {
       ui.session.selected = new Set([origKey]);
@@ -300,31 +269,11 @@
     }
   }
 
-  function handleFineTune(kind) {
-    clearAutoNext();
-    const q = currentQuestion();
-    if (!q || !ui.session.submitted || !ui.session.isCorrect || !ui.session.lastResult) return;
-    const tuned = EB.fineTuneCorrect(state, ui.channel, q.id, ui.session.lastResult.prevStage, kind);
-    if (tuned) {
-      ui.session.tuneChoice = kind;
-      ui.session.lastResult = { ...ui.session.lastResult, nextLabel: tuned.nextLabel, rec: tuned.rec };
-      if (ui.session.history[ui.session.cursor]) {
-        ui.session.history[ui.session.cursor].tuneChoice = kind;
-        ui.session.history[ui.session.cursor].lastResult = ui.session.lastResult;
-      }
-      showToast(kind === "lucky" ? `已降档巩固 · ${tuned.nextLabel}后复现` : `已秒杀跳级 · ${tuned.nextLabel}后复习`);
-      render();
-    }
-  }
-
   function handleNoteInput(qid, val) {
     clearAutoNext();
-    if (val.trim()) {
-      state.notes[qid] = val;
-    } else {
-      delete state.notes[qid];
-    }
-    EB.saveState(state);
+    if (val.trim()) state.notes[qid] = val;
+    else delete state.notes[qid];
+    STORE.saveState(state);
   }
 
   // ---------------- MOCK EXAM ENGINE (CH.01 ONLY) ----------------
@@ -357,9 +306,7 @@
       ui.mock.remainingSec--;
       const timerEl = document.getElementById("mock-timer-readout");
       if (timerEl) timerEl.textContent = formatClock(ui.mock.remainingSec);
-      if (ui.mock.remainingSec <= 0) {
-        submitMockExam(true);
-      }
+      if (ui.mock.remainingSec <= 0) submitMockExam(true);
     }, 1000);
     render();
   }
@@ -374,17 +321,14 @@
       const ans = ui.mock.answers[q.id];
       if (ans === q.answer) {
         correct++;
-        // Also gently reward correct answers in exam Ebbinghaus if unseen
-        if (!state.progress.exam[q.id]) {
-          EB.recordAnswer(state, "exam", q.id, true);
-        }
+        STORE.recordAnswer(state, "exam", q.id, true);
       } else {
         wrongIds.push(q.id);
       }
     });
 
     if (wrongIds.length > 0) {
-      EB.injectMockWrongs(state, wrongIds);
+      STORE.injectMockWrongs(state, wrongIds);
     }
 
     const score = Math.round((correct / qs.length) * 100);
@@ -399,15 +343,15 @@
     };
     state.mockHistory.unshift(record);
     if (state.mockHistory.length > 15) state.mockHistory.length = 15;
-    EB.saveState(state);
+    STORE.saveState(state);
 
     ui.mock.resultSummary = { ...record, wrongIds };
     ui.mock.phase = "result";
     ui.mock.reviewFilter = wrongIds.length > 0 ? "wrong" : "all";
     showToast(
       autoSubmit
-        ? `时间到已自动交卷 · ${wrongIds.length} 道错题已推入艾宾浩斯队列`
-        : `交卷完成 · ${wrongIds.length} 道错题已推入艾宾浩斯队列`
+        ? `时间到已自动交卷 · ${wrongIds.length} 道错题已收录错题册`
+        : `交卷完成 · ${wrongIds.length} 道错题已收录错题册`
     );
     render();
   }
@@ -419,56 +363,13 @@
     return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
   }
 
-  // ---------------- SVG OSCILLOSCOPE GENERATOR ----------------
-  function renderOscilloscopeSvg(stage, maxStage, retentionPct) {
-    const accent = ui.channel === "exam" ? "#f59e0b" : "#38bdf8";
-    const s = Math.max(0, Math.min(stage, maxStage));
-    // Build sawtooth reinforcement curve based on stage
-    let pathD = "M 6 14";
-    const hops = Math.max(1, Math.min(s + 1, 4));
-    const segW = 204 / hops;
-    const dots = [];
-
-    for (let i = 0; i < hops; i++) {
-      const x0 = 6 + i * segW;
-      const x1 = x0 + segW;
-      const decayY = Math.min(68, 56 - i * 11);
-      const ctrlX = x0 + segW * 0.45;
-      pathD += ` Q ${ctrlX.toFixed(1)} ${(decayY + 6).toFixed(1)}, ${x1.toFixed(1)} ${decayY.toFixed(1)}`;
-      if (i < hops - 1) {
-        pathD += ` L ${x1.toFixed(1)} 14`;
-        dots.push({ x: x1, y: 14, color: "#10b981" });
-      } else {
-        dots.push({ x: x1, y: decayY, color: accent });
-      }
-    }
-
-    return `
-      <svg viewBox="0 0 220 82" style="width:100%;height:82px;display:block;">
-        <line x1="0" y1="72" x2="220" y2="72" stroke="#232832" stroke-width="1"/>
-        <line x1="0" y1="42" x2="220" y2="42" stroke="#232832" stroke-dasharray="3 3" stroke-width="1"/>
-        <line x1="0" y1="14" x2="220" y2="14" stroke="#1e232d" stroke-width="1"/>
-        <!-- Natural forgetting baseline -->
-        <path d="M 6 14 Q 44 64, 118 70" fill="none" stroke="#4b5563" stroke-width="1.3" stroke-dasharray="3 2"/>
-        <!-- Spaced repetition waveform -->
-        <path d="${pathD}" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linecap="round"/>
-        ${dots.map((d) => `<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="3.2" fill="${d.color}"/>`).join("")}
-        <text x="216" y="11" text-anchor="end" fill="#6b7280" font-size="9" font-family="monospace">R=${retentionPct}%</text>
-      </svg>
-    `;
-  }
-
   // ---------------- RENDER COMPONENTS ----------------
   function renderHeader() {
-    const schedule = EB.getSchedule(state);
     return `
       <header class="telemetry-bar">
         <div class="brand-group">
           <span class="status-led"></span>
           <span class="brand-title mono">OBSIDIAN // 马原刷题</span>
-          <button class="rhythm-pill mono" data-action="toggle-rhythm" title="点击切换遗忘曲线节奏">
-            ${schedule.code} · ${schedule.label}
-          </button>
         </div>
 
         <div class="channel-switch" role="tablist">
@@ -489,14 +390,11 @@
 
   function renderModeStrip(stats) {
     const isExam = ui.channel === "exam";
-    const dueAndNew = stats.dueNow + stats.unseen;
-    const wrongLen = getChannelWrongQuestions().length;
-    const favLen = getChannelFavoriteQuestions().length;
     return `
       ${
         !isExam
           ? `<div class="sandbox-banner">
-              <div><strong class="mono">ISOLATED SANDBOX // NON-EXAM</strong> · 独立多选题模块（共 ${MULTI_QUESTIONS.length} 题），记忆队列与统计完全隔离，不污染期末主进度与模拟考。</div>
+              <div><strong class="mono">ISOLATED SANDBOX // NON-EXAM</strong> · 独立多选题模块（共 ${MULTI_QUESTIONS.length} 题），进度、错题册与收藏夹完全隔离，不污染期末主考区。</div>
               <span class="mono" style="color:#38bdf8;">CH.02 ACTIVE</span>
             </div>`
           : ""
@@ -506,17 +404,17 @@
           <button class="mode-tab ${ui.mode === "home" ? "active" : ""}" data-action="switch-mode" data-mode="home">
             <span>主页总览</span>
           </button>
-          <button class="mode-tab ${ui.mode === "ebbinghaus" ? "active" : ""}" data-action="switch-mode" data-mode="ebbinghaus">
+          <button class="mode-tab ${ui.mode === "mixed" && ui.session.source !== "wrongbook" && ui.session.source !== "favorites" ? "active" : ""}" data-action="switch-mode" data-mode="mixed">
             <span>全部混合刷题</span>
-            <span class="badge-count mono">${stats.dueNow > 0 ? `到期 ${stats.dueNow}` : `剩余 ${dueAndNew}`}</span>
+            <span class="badge-count mono">未做 ${stats.unseen}</span>
           </button>
-          <button class="mode-tab ${ui.mode === "wrongbook" ? "active" : ""}" data-action="switch-mode" data-mode="wrongbook">
+          <button class="mode-tab ${ui.mode === "wrongbook" || (ui.mode === "mixed" && ui.session.source === "wrongbook") ? "active" : ""}" data-action="switch-mode" data-mode="wrongbook">
             <span>错题册</span>
-            <span class="badge-count mono">${wrongLen}</span>
+            <span class="badge-count mono">${stats.wrongBookCount}</span>
           </button>
-          <button class="mode-tab ${ui.mode === "favorites" ? "active" : ""}" data-action="switch-mode" data-mode="favorites">
+          <button class="mode-tab ${ui.mode === "favorites" || (ui.mode === "mixed" && ui.session.source === "favorites") ? "active" : ""}" data-action="switch-mode" data-mode="favorites">
             <span>收藏夹</span>
-            <span class="badge-count mono">${favLen}</span>
+            <span class="badge-count mono">${stats.favCount}</span>
           </button>
           ${
             isExam
@@ -528,42 +426,42 @@
           }
         </div>
         <div class="mono" style="font-size:12px;color:var(--text-secondary);">
-          ${isExam ? "期末考库" : "多选沙盒"}：已学 <strong style="color:#fff;">${stats.studied}</strong> / ${stats.total} 题
+          ${isExam ? "期末考库" : "多选沙盒"}：已刷 <strong style="color:#fff;">${stats.studied}</strong> / ${stats.total} 题
         </div>
       </div>
     `;
   }
 
   function renderSidebar(stats, q) {
-    const schedule = EB.getSchedule(state);
     const rec = q ? state.progress[ui.channel][q.id] : null;
-    const stage = rec ? rec.stage : 0;
-    const retention = rec ? Math.round(EB.estimateRetention(rec, schedule) * 100) : stats.avgRetention;
+    const progressPct = stats.total ? Math.round((stats.studied / stats.total) * 100) : 0;
 
     return `
       <aside class="sidebar-stack">
         <div class="panel panel-compact">
           <div class="scope-title mono">
-            <span>EBBINGHAUS // SCOPE</span>
-            <span style="color:var(--ch-accent);">${schedule.code}</span>
+            <span>STUDY TELEMETRY</span>
+            <span style="color:var(--ch-accent);">${progressPct}%</span>
           </div>
-          ${renderOscilloscopeSvg(stage, stats.maxStage, retention)}
-          <div class="metric-grid" style="margin-top:10px;">
+          <div class="progress-track" style="height:7px;margin-bottom:12px;">
+            <div class="progress-fill" style="width:${progressPct}%"></div>
+          </div>
+          <div class="metric-grid">
             <div class="metric-cell">
-              <div class="metric-label mono">待复习 DUE</div>
-              <div class="metric-value accent mono">${stats.dueNow}</div>
-            </div>
-            <div class="metric-cell">
-              <div class="metric-label mono">记忆保持率</div>
-              <div class="metric-value ok mono">${stats.avgRetention}%</div>
+              <div class="metric-label mono">总正确率</div>
+              <div class="metric-value ok mono">${stats.accuracy}%</div>
             </div>
             <div class="metric-cell">
               <div class="metric-label mono">今日已刷</div>
-              <div class="metric-value mono">${stats.todayCount}</div>
+              <div class="metric-value accent mono">${stats.todayCount}</div>
             </div>
             <div class="metric-cell">
-              <div class="metric-label mono">已稳固掌握</div>
-              <div class="metric-value mono">${stats.mastered}<span style="font-size:12px;color:var(--text-muted);">/${stats.total}</span></div>
+              <div class="metric-label mono">错题册</div>
+              <div class="metric-value mono" style="color:var(--sig-err);">${stats.wrongBookCount}</div>
+            </div>
+            <div class="metric-cell">
+              <div class="metric-label mono">收藏夹</div>
+              <div class="metric-value mono" style="color:#fbbf24;">${stats.favCount}</div>
             </div>
           </div>
         </div>
@@ -572,18 +470,12 @@
           q
             ? `<div class="panel panel-compact">
                 <div class="scope-title mono">
-                  <span>CURRENT STAGE</span>
-                  <span style="color:#fff;">${stage} / ${stats.maxStage}</span>
+                  <span>THIS QUESTION</span>
+                  <span>${state.wrongBook[q.id] ? "在错题册中" : rec ? "已做过" : "新题"}</span>
                 </div>
-                <div class="stage-bars" style="grid-template-columns:repeat(${stats.maxStage}, 1fr);">
-                  ${Array.from({ length: stats.maxStage }, (_, i) => {
-                    const cls = i < stage ? (stage >= Math.min(5, stats.maxStage) ? "mastered" : "filled") : "";
-                    return `<div class="stage-seg ${cls}" title="阶段 ${i + 1}: ${schedule.labels[i]}"></div>`;
-                  }).join("")}
-                </div>
-                <div class="mono" style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);display:flex;justify-content:space-between;">
-                  <span>对 ${rec ? rec.correctCount : 0} · 错 ${rec ? rec.wrongCount : 0}</span>
-                  <span>${rec ? (rec.dueAt <= Date.now() ? "已到期" : EB.formatDuration(rec.dueAt - Date.now()) + "后") : "新题"}</span>
+                <div class="mono" style="font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between;">
+                  <span>历史答对 <strong style="color:var(--sig-ok);">${rec ? rec.correctCount || 0 : 0}</strong> 次</span>
+                  <span>历史答错 <strong style="color:var(--sig-err);">${rec ? rec.wrongCount || 0 : 0}</strong> 次</span>
                 </div>
               </div>`
             : ""
@@ -594,32 +486,23 @@
           <div class="shortcut-hint">
             <div><kbd>1</kbd>-<kbd>5</kbd> 或 <kbd>A</kbd>-<kbd>E</kbd> 选择选项</div>
             <div><kbd>T</kbd>/<kbd>F</kbd> 判断对错 · <kbd>Enter</kbd>/<kbd>Space</kbd> 确认/下一题</div>
-            <div><kbd>S</kbd> 收藏/取消 · <kbd>Q</kbd> 蒙对 · <kbd>E</kbd> 秒杀 · <kbd>N</kbd> 笔记</div>
+            <div><kbd>←</kbd>/<kbd>→</kbd> 切题 · <kbd>S</kbd> 收藏 · <kbd>N</kbd> 写笔记</div>
           </div>
         </div>
       </aside>
     `;
   }
 
-  function renderQuestionDeck(stats) {
+  function renderQuestionDeck() {
     const q = currentQuestion();
     if (!q) {
       return `
         <div class="panel empty-state">
-          <div class="mono" style="font-size:14px;color:var(--sig-ok);font-weight:700;">● ALL SIGNALS CLEARED</div>
-          <p style="margin:10px 0 18px;font-size:14px;">
-            ${
-              ui.session.source === "chapter"
-                ? "当前筛选条件下的题目已全部刷完！"
-                : "当前信道暂无到期或未学题目，可以点击下方提前巩固，或切换到「章节专项 / 模拟考」。"
-            }
-          </p>
+          <div class="mono" style="font-size:14px;color:var(--sig-ok);font-weight:700;">● 本轮刷题已完成</div>
+          <p style="margin:10px 0 18px;font-size:14px;">当前队列中的题目已全部刷完！</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-            ${
-              ui.session.source === "chapter"
-                ? `<button class="btn-primary" data-action="back-chapters">返回章节列表</button>`
-                : `<button class="btn-primary" data-action="reload-ebbinghaus">刷新复习队列</button>`
-            }
+            <button class="btn-primary" data-action="go-home">返回主页</button>
+            <button class="btn-ghost" data-action="switch-mode" data-mode="wrongbook">去看看错题册</button>
           </div>
         </div>
       `;
@@ -628,15 +511,16 @@
     const typeLabel = q.type === "single" ? "单选题" : q.type === "multi" ? "多选题" : "判断题";
     const noteVal = state.notes[q.id] || "";
     const isStarred = !!state.favorites[q.id];
+    const inWrongBook = !!state.wrongBook[q.id];
     const sourceBadge =
-      ui.session.source === "random"
+      ui.session.source === "mixed"
+        ? "全库打乱混合"
+        : ui.session.source === "random"
         ? "全库随机混合"
         : ui.session.source === "wrongbook"
         ? "错题册专练"
         : ui.session.source === "favorites"
         ? "收藏夹专练"
-        : ui.session.isProactive
-        ? "提前巩固模式"
         : "";
     const answerDisplay =
       q.type === "judge"
@@ -718,7 +602,7 @@
                      <span class="mono" style="font-size:12px;color:var(--text-muted);">已选 ${ui.session.selected.size} 项</span>
                    </div>
                    <button class="btn-primary" data-action="submit-multi" ${ui.session.selected.size === 0 ? "disabled" : ""}>核对多选答案 [Enter]</button>`
-                : `<div class="mono" style="font-size:12px;color:var(--text-muted);">直接点击选项或按键盘快捷键极速作答</div>
+                : `<div class="mono" style="font-size:12px;color:var(--text-muted);">点击选项或按键盘快捷键极速作答</div>
                    <div style="display:flex;gap:8px;">
                      ${ui.session.cursor > 0 ? `<button class="btn-ghost" data-action="prev-q">← 上一题</button>` : ""}
                      <button class="btn-ghost" data-action="next-q">跳过 →</button>
@@ -726,16 +610,15 @@
               : `<div class="signal-readout mono ${ui.session.isCorrect ? "ok" : "err"}">
                   ${
                     ui.session.isCorrect
-                      ? `● SIGNAL LOCKED // 下次复习 +${ui.session.lastResult.nextLabel}`
-                      : `▲ DECAY RESET // 正确答案：${answerDisplay}（已收录错题册）`
+                      ? `● 回答正确`
+                      : `▲ 回答错误 · 正确答案：${answerDisplay}（已收录错题册）`
                   }
                 </div>
                 <div class="tune-group">
                   ${ui.session.cursor > 0 ? `<button class="btn-ghost" data-action="prev-q">← 上一题</button>` : ""}
                   ${
-                    ui.session.isCorrect
-                      ? `<button class="btn-ghost ${ui.session.tuneChoice === "lucky" ? "active-warn" : ""}" data-action="tune" data-kind="lucky">蒙对降档 [Q]</button>
-                         <button class="btn-ghost ${ui.session.tuneChoice === "easy" ? "active-ok" : ""}" data-action="tune" data-kind="easy">秒杀跳级 [E]</button>`
+                    ui.session.isCorrect && inWrongBook
+                      ? `<button class="btn-ghost active-ok" data-action="remove-wrong" data-qid="${q.id}">已掌握 · 移出错题册</button>`
                       : ""
                   }
                   <button class="btn-primary" data-action="next-q">下一题 [Enter] →</button>
@@ -757,7 +640,6 @@
   function renderChaptersOverview() {
     const chQsAll = getChannelQuestions();
     const store = state.progress[ui.channel];
-    const now = Date.now();
 
     return `
       <div class="panel" style="display:flex;flex-direction:column;gap:16px;">
@@ -776,7 +658,7 @@
             }
           </div>
           <div class="filter-row">
-            ${["all:全部状态", "unseen:未做", "due:待复习", "wrong:曾做错"]
+            ${["all:全部状态", "unseen:未做", "wrong:错题册中"]
               .map((item) => {
                 const [val, lbl] = item.split(":");
                 return `<button class="chip-btn ${ui.session.filterStatus === val ? "active" : ""}" data-action="set-filter-status" data-val="${val}">${lbl}</button>`;
@@ -790,8 +672,7 @@
             .map((ch) => {
               const qs = chQsAll.filter((q) => q.chapterId === ch.id);
               const studied = qs.filter((q) => store[q.id]).length;
-              const due = qs.filter((q) => store[q.id] && store[q.id].dueAt <= now).length;
-              const wrong = qs.filter((q) => store[q.id] && store[q.id].wrongCount > 0).length;
+              const wrong = qs.filter((q) => state.wrongBook[q.id]).length;
               const pct = qs.length ? Math.round((studied / qs.length) * 100) : 0;
               return `
                 <button class="chapter-card" data-action="open-chapter" data-chapter="${ch.id}">
@@ -802,18 +683,136 @@
                   <div style="font-size:13.5px;font-weight:600;color:#fff;line-height:1.4;">${escapeHtml(ch.title.replace(/^[^·]+·\s*/, ""))}</div>
                   <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
                   <div class="mono" style="font-size:11px;color:var(--text-secondary);display:flex;justify-content:space-between;">
-                    <span>到期 ${due}</span>
-                    <span>曾错 ${wrong}</span>
+                    <span>未做 ${qs.length - studied}</span>
+                    <span>错题 ${wrong}</span>
                   </div>
                 </button>
               `;
             })
             .join("")}
         </div>
+      </div>
+    `;
+  }
 
-        <div style="display:flex;justify-content:flex-end;">
-          <button class="btn-primary" data-action="open-chapter" data-chapter="">按当前筛选刷全库 →</button>
+  function renderNotebookView(kind) {
+    const isWrong = kind === "wrongbook";
+    const allWrong = isWrong ? getChannelWrongQuestions("all", ui.wrongSort) : [];
+    const list = isWrong
+      ? getChannelWrongQuestions(ui.wrongFilterChapter, ui.wrongSort)
+      : getChannelFavoriteQuestions();
+    const title = isWrong ? "错题册模块 // 之前做过的错题汇总" : "收藏夹 // 重点题目收藏";
+
+    if ((isWrong && allWrong.length === 0) || (!isWrong && list.length === 0)) {
+      return `
+        <div class="panel empty-state">
+          <div class="mono" style="font-size:14px;color:var(--ch-accent);font-weight:700;">${title}</div>
+          <p style="margin:12px 0 18px;font-size:13.5px;">
+            ${isWrong ? "当前信道还没有错题记录，平时刷题和模拟考做错的题目都会自动收录到这里。" : "还没有收藏任何题目。刷题时点击右上角「☆ 收藏」或按 S 键即可加入收藏夹。"}
+          </p>
+          <button class="btn-primary" data-action="go-home">返回主页刷题 →</button>
         </div>
+      `;
+    }
+
+    return `
+      <div class="panel" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="panel-header">
+          <div class="q-meta-tags">
+            <button class="btn-ghost" style="padding:3px 9px;font-size:11.5px;" data-action="go-home">← 返回主页</button>
+            <span class="mono" style="color:var(--ch-accent);font-weight:700;">${title}（${list.length} 题）</span>
+          </div>
+          <button class="btn-primary" data-action="drill-notebook" data-kind="${kind}" ${list.length === 0 ? "disabled" : ""}>
+            ${isWrong ? `打乱重刷这 ${list.length} 道错题 →` : `打乱重刷全部收藏 →`}
+          </button>
+        </div>
+
+        ${
+          isWrong
+            ? `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;">
+                <div class="filter-row">
+                  <button class="chip-btn ${ui.wrongFilterChapter === "all" ? "active" : ""}" data-action="set-wrong-chapter" data-val="all">全部章节 (${allWrong.length})</button>
+                  ${BANK.chapters
+                    .map((ch) => {
+                      const cnt = allWrong.filter((q) => q.chapterId === ch.id).length;
+                      if (cnt === 0) return "";
+                      return `<button class="chip-btn ${ui.wrongFilterChapter === ch.id ? "active" : ""}" data-action="set-wrong-chapter" data-val="${ch.id}">${ch.short} (${cnt})</button>`;
+                    })
+                    .join("")}
+                </div>
+                <div class="filter-row">
+                  <button class="chip-btn ${ui.wrongSort === "recent" ? "active" : ""}" data-action="set-wrong-sort" data-val="recent">按最近出错</button>
+                  <button class="chip-btn ${ui.wrongSort === "count" ? "active" : ""}" data-action="set-wrong-sort" data-val="count">按错得最多</button>
+                </div>
+              </div>`
+            : ""
+        }
+
+        ${
+          list.length === 0
+            ? `<div class="empty-state" style="padding:24px;">该章节目前没有错题。</div>`
+            : `<div class="notebook-list">
+                ${list
+                  .map((q, i) => {
+                    const typeLabel = q.type === "single" ? "单选" : q.type === "multi" ? "多选" : "判断";
+                    const isStarred = !!state.favorites[q.id];
+                    const wb = state.wrongBook[q.id];
+                    const ansText = q.type === "judge" ? (q.answer === "T" ? "正确（√）" : "错误（×）") : q.answer;
+                    const note = state.notes[q.id];
+                    return `
+                      <div class="notebook-card">
+                        <div class="notebook-card-head">
+                          <div class="q-meta-tags">
+                            <span class="mono" style="color:var(--text-muted);">#${i + 1}</span>
+                            <span class="q-tag accent mono">${typeLabel}</span>
+                            <span class="q-tag">${escapeHtml(q.chapterShort)}</span>
+                            ${wb ? `<span class="wrong-count-pill mono">错 ${wb.count} 次</span>` : ""}
+                          </div>
+                          <div style="display:flex;gap:6px;align-items:center;">
+                            <button class="star-btn ${isStarred ? "starred" : ""}" data-action="toggle-star" data-qid="${q.id}">
+                              ${isStarred ? "★ 已收藏" : "☆ 收藏"}
+                            </button>
+                            ${
+                              isWrong
+                                ? `<button class="btn-ghost" style="padding:4px 9px;font-size:11.5px;" data-action="remove-wrong" data-qid="${q.id}">移出错题册</button>`
+                                : ""
+                            }
+                          </div>
+                        </div>
+
+                        <div style="font-size:15px;line-height:1.6;color:#f9fafb;font-weight:500;">${escapeHtml(q.stem)}</div>
+
+                        ${
+                          q.type !== "judge"
+                            ? `<div class="notebook-options">
+                                ${q.options
+                                  .map((o) => {
+                                    const isAns = q.answer.includes(o.key);
+                                    return `<div class="${isAns ? "is-ans" : ""}">${o.key}. ${escapeHtml(o.text)}</div>`;
+                                  })
+                                  .join("")}
+                              </div>`
+                            : ""
+                        }
+
+                        <div class="explain-box" style="margin-top:2px;padding:10px 12px;">
+                          <div class="explain-head mono">
+                            <span>标准答案：${ansText}</span>
+                            <span>考点速记解析</span>
+                          </div>
+                          <div class="explain-body" style="font-size:13px;">${escapeHtml(q.explanation || "暂无解析")}</div>
+                        </div>
+                        ${
+                          note
+                            ? `<div style="font-size:12px;color:#fcd34d;padding-left:2px;">📝 个人速记：${escapeHtml(note)}</div>`
+                            : ""
+                        }
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>`
+        }
       </div>
     `;
   }
@@ -849,7 +848,7 @@
             <div class="setting-row" style="border-bottom:none;">
               <div>
                 <div style="font-weight:600;">考试倒计时（分钟）</div>
-                <div style="font-size:12px;color:var(--text-muted);">交卷后所有错题将自动推入艾宾浩斯遗忘队列</div>
+                <div style="font-size:12px;color:var(--text-muted);">交卷后所有错题自动收入错题册，附带精简解析</div>
               </div>
               <input id="mock-duration" type="number" min="5" max="180" value="${ui.mock.durationMin}"
                 class="mono" style="width:88px;padding:6px 10px;border-radius:7px;background:var(--bg-inset);border:1px solid var(--border-strong);text-align:center;" />
@@ -957,7 +956,6 @@
       `;
     }
 
-    // Result Phase
     const sum = ui.mock.resultSummary;
     const list =
       ui.mock.reviewFilter === "wrong"
@@ -974,7 +972,7 @@
             </div>
             ${
               sum.wrongCount > 0
-                ? `<div style="font-size:12.5px;color:#fcd34d;margin-top:4px;">✓ ${sum.wrongCount} 道错题已自动注入 CH.01 艾宾浩斯待复习队列</div>`
+                ? `<div style="font-size:12.5px;color:#fcd34d;margin-top:4px;">✓ ${sum.wrongCount} 道错题已自动收录进「错题册」</div>`
                 : `<div style="font-size:12.5px;color:var(--sig-ok);margin-top:4px;">★ 满分通关！</div>`
             }
           </div>
@@ -982,7 +980,7 @@
             <button class="btn-ghost" data-action="reset-mock">再考一场</button>
             ${
               sum.wrongCount > 0
-                ? `<button class="btn-primary" data-action="go-review-wrongs">立即去艾宾浩斯复习错题 →</button>`
+                ? `<button class="btn-primary" data-action="switch-mode" data-mode="wrongbook">去错题册复习 →</button>`
                 : ""
             }
           </div>
@@ -1034,159 +1032,10 @@
     `;
   }
 
-  function renderSettingsModal() {
-    if (!ui.showSettings) return "";
-    const s = state.settings;
-    return `
-      <div class="modal-backdrop" data-action="close-settings-backdrop">
-        <div class="modal-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);">
-            <strong class="mono">SYSTEM CONFIG & BACKUP</strong>
-            <button class="icon-btn" data-action="close-settings">✕</button>
-          </div>
-
-          <div class="setting-row">
-            <div>
-              <div style="font-weight:600;">艾宾浩斯遗忘曲线节奏</div>
-              <div style="font-size:12px;color:var(--text-muted);">
-                ${s.rhythm === "normal" ? "常规：5分→30分→12时→1天→2天→4天→7天→15天" : "冲刺：5分→20分→2时→8时→1天→2天→4天"}
-              </div>
-            </div>
-            <button class="btn-ghost" data-action="toggle-rhythm">${s.rhythm === "normal" ? "切至冲刺" : "切回常规"}</button>
-          </div>
-
-          <div class="setting-row">
-            <div>
-              <div style="font-weight:600;">答对自动切下一题</div>
-              <div style="font-size:12px;color:var(--text-muted);">答对后短暂停留即切题（答错始终停留）</div>
-            </div>
-            <input type="checkbox" ${s.autoNextOnCorrect ? "checked" : ""} data-action="toggle-autonext" style="width:18px;height:18px;cursor:pointer;" />
-          </div>
-
-          <div class="setting-row">
-            <div>
-              <div style="font-weight:600;">随机打乱选项顺序</div>
-              <div style="font-size:12px;color:var(--text-muted);">防止死记 ABCD 位置，真正记住知识点</div>
-            </div>
-            <input type="checkbox" ${s.shuffleOptions ? "checked" : ""} data-action="toggle-shuffle" style="width:18px;height:18px;cursor:pointer;" />
-          </div>
-
-          <div style="padding-top:14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;">
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn-ghost" data-action="export-json">导出进度 JSON</button>
-              <label class="btn-ghost" style="cursor:pointer;">
-                导入进度 JSON
-                <input type="file" accept=".json" id="import-json-input" style="display:none;" />
-              </label>
-            </div>
-            <button class="btn-ghost" style="color:var(--sig-err);border-color:rgba(239,68,68,0.4);" data-action="reset-channel">
-              清空当前信道
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderNotebookView(kind) {
-    const isWrong = kind === "wrongbook";
-    const list = isWrong ? getChannelWrongQuestions() : getChannelFavoriteQuestions();
-    const title = isWrong ? "错题册 // 做过的错题汇总" : "收藏夹 // 重点题目收藏";
-
-    if (list.length === 0) {
-      return `
-        <div class="panel empty-state">
-          <div class="mono" style="font-size:14px;color:var(--ch-accent);font-weight:700;">${title}</div>
-          <p style="margin:12px 0 18px;font-size:13.5px;">
-            ${isWrong ? "太棒了！当前信道还没有错题记录，做错的题目会自动收录到这里。" : "还没有收藏任何题目。刷题时点击右上角「☆ 收藏」或按 S 键即可加入收藏夹。"}
-          </p>
-          <button class="btn-primary" data-action="go-home">返回主页刷题 →</button>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="panel" style="display:flex;flex-direction:column;gap:14px;">
-        <div class="panel-header">
-          <div class="q-meta-tags">
-            <button class="btn-ghost" style="padding:3px 9px;font-size:11.5px;" data-action="go-home">← 返回主页</button>
-            <span class="mono" style="color:var(--ch-accent);font-weight:700;">${title}（共 ${list.length} 题）</span>
-          </div>
-          <button class="btn-primary" data-action="drill-notebook" data-kind="${kind}">
-            ${isWrong ? "打乱重刷全部错题 →" : "打乱重刷全部收藏 →"}
-          </button>
-        </div>
-
-        <div class="notebook-list">
-          ${list
-            .map((q, i) => {
-              const typeLabel = q.type === "single" ? "单选" : q.type === "multi" ? "多选" : "判断";
-              const isStarred = !!state.favorites[q.id];
-              const wb = state.wrongBook[q.id];
-              const ansText = q.type === "judge" ? (q.answer === "T" ? "正确（√）" : "错误（×）") : q.answer;
-              const note = state.notes[q.id];
-              return `
-                <div class="notebook-card">
-                  <div class="notebook-card-head">
-                    <div class="q-meta-tags">
-                      <span class="mono" style="color:var(--text-muted);">#${i + 1}</span>
-                      <span class="q-tag accent mono">${typeLabel}</span>
-                      <span class="q-tag">${escapeHtml(q.chapterShort)}</span>
-                      ${wb ? `<span class="wrong-count-pill mono">错 ${wb.count} 次</span>` : ""}
-                    </div>
-                    <div style="display:flex;gap:6px;align-items:center;">
-                      <button class="star-btn ${isStarred ? "starred" : ""}" data-action="toggle-star" data-qid="${q.id}">
-                        ${isStarred ? "★ 已收藏" : "☆ 收藏"}
-                      </button>
-                      ${
-                        isWrong
-                          ? `<button class="btn-ghost" style="padding:4px 9px;font-size:11.5px;" data-action="remove-wrong" data-qid="${q.id}">移出错题册</button>`
-                          : ""
-                      }
-                    </div>
-                  </div>
-
-                  <div style="font-size:15px;line-height:1.6;color:#f9fafb;font-weight:500;">${escapeHtml(q.stem)}</div>
-
-                  ${
-                    q.type !== "judge"
-                      ? `<div class="notebook-options">
-                          ${q.options
-                            .map((o) => {
-                              const isAns = q.answer.includes(o.key);
-                              return `<div class="${isAns ? "is-ans" : ""}">${o.key}. ${escapeHtml(o.text)}</div>`;
-                            })
-                            .join("")}
-                        </div>`
-                      : ""
-                  }
-
-                  <div class="explain-box" style="margin-top:2px;padding:10px 12px;">
-                    <div class="explain-head mono">
-                      <span>标准答案：${ansText}</span>
-                      <span>考点速记解析</span>
-                    </div>
-                    <div class="explain-body" style="font-size:13px;">${escapeHtml(q.explanation || "暂无解析")}</div>
-                  </div>
-                  ${
-                    note
-                      ? `<div style="font-size:12px;color:#fcd34d;padding-left:2px;">📝 个人速记：${escapeHtml(note)}</div>`
-                      : ""
-                  }
-                </div>
-              `;
-            })
-            .join("")}
-        </div>
-      </div>
-    `;
-  }
-
   function renderHomeDashboard(stats) {
     const isExam = ui.channel === "exam";
-    const schedule = EB.getSchedule(state);
-    const wrongLen = getChannelWrongQuestions().length;
-    const favLen = getChannelFavoriteQuestions().length;
+    const progressPct = stats.total ? Math.round((stats.studied / stats.total) * 100) : 0;
+
     return `
       <div class="home-stack">
         <!-- All-Mixed Hero Card -->
@@ -1197,18 +1046,18 @@
                 ${isExam ? "CH.01 // 全库打乱混合 · 单选 + 判断（310 题）" : "CH.02 // 全部多选打乱混合 · 非考沙盒（110 题）"}
               </div>
               <h1 class="home-hero-title">
-                ${isExam ? "全部章节打乱混合 · 艾宾浩斯智能刷题" : "全部多选题打乱混合 · 独立记忆队列"}
+                ${isExam ? "全部章节打乱混合刷题" : "全部多选题打乱混合专练"}
               </h1>
               <p class="home-hero-desc">
                 ${
                   isExam
-                    ? `跨章节完全打乱出题，优先巩固到期易忘题（当前到期 ${stats.dueNow} 题），每题附带简洁考点解析，节奏当前为「${schedule.label}」。`
-                    : `独立于期末主进度的多选题专练，全库打乱出题并附带精简解析。`
+                    ? "跨 8 个章节彻底打乱出题，每题答完立刻展示简洁考点解析；做错自动收入独立错题册，返回上一题只读锁定不可重做。"
+                    : "独立于期末主进度的多选题专练，全库打乱出题，错题与收藏均独立保存。"
                 }
               </p>
               <div class="home-hero-actions">
-                <button class="btn-primary" data-action="start-mixed-ebbinghaus">
-                  开始全库混合复习（艾宾浩斯） →
+                <button class="btn-primary" data-action="start-mixed-unseen">
+                  全部混合刷题（优先未做打乱） →
                 </button>
                 <button class="btn-ghost" data-action="start-mixed-random">
                   全库纯随机乱序刷
@@ -1218,31 +1067,33 @@
 
             <div class="panel panel-compact" style="background:rgba(16,19,24,0.85);">
               <div class="scope-title mono">
-                <span>RETENTION TELEMETRY</span>
-                <span style="color:var(--sig-ok);">${stats.avgRetention}%</span>
+                <span>PROGRESS OVERVIEW</span>
+                <span style="color:var(--sig-ok);">正确率 ${stats.accuracy}%</span>
               </div>
-              ${renderOscilloscopeSvg(Math.min(Math.round((stats.mastered / Math.max(1, stats.total)) * stats.maxStage), stats.maxStage), stats.maxStage, stats.avgRetention)}
-              <div class="metric-grid" style="margin-top:8px;">
+              <div class="progress-track" style="height:7px;margin-bottom:10px;">
+                <div class="progress-fill" style="width:${progressPct}%"></div>
+              </div>
+              <div class="metric-grid">
                 <div class="metric-cell">
-                  <div class="metric-label mono">待复习</div>
-                  <div class="metric-value accent mono">${stats.dueNow}</div>
+                  <div class="metric-label mono">已刷进度</div>
+                  <div class="metric-value accent mono">${stats.studied}/${stats.total}</div>
                 </div>
                 <div class="metric-cell">
-                  <div class="metric-label mono">已稳固</div>
-                  <div class="metric-value ok mono">${stats.mastered}/${stats.total}</div>
+                  <div class="metric-label mono">待攻克错题</div>
+                  <div class="metric-value mono" style="color:var(--sig-err);">${stats.wrongBookCount}</div>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- Quick Jump Row: Wrong Book + Favorites + Mock/Sandbox -->
+        <!-- Standalone Modules Row: Wrong Book + Favorites + Mock -->
         <div class="home-quick-row cols-3">
-          <button class="quick-card" data-action="switch-mode" data-mode="wrongbook">
+          <button class="quick-card" style="border-color:rgba(239,68,68,0.35);background:linear-gradient(135deg, rgba(239,68,68,0.08), var(--bg-panel));" data-action="switch-mode" data-mode="wrongbook">
             <div>
-              <div class="mono" style="font-size:11px;color:var(--sig-err);">WRONG BOOK</div>
-              <div style="font-size:15px;font-weight:700;color:#fff;margin-top:2px;">做过的错题册（${wrongLen} 题）</div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">查看解析背题 · 一键打乱重刷</div>
+              <div class="mono" style="font-size:11px;color:var(--sig-err);">WRONG BOOK MODULE</div>
+              <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">错题册模块（${stats.wrongBookCount} 题）</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">按章筛选 · 背题看解析 · 一键打乱重刷</div>
             </div>
             <span class="mono" style="color:var(--sig-err);font-size:18px;">→</span>
           </button>
@@ -1250,7 +1101,7 @@
           <button class="quick-card" data-action="switch-mode" data-mode="favorites">
             <div>
               <div class="mono" style="font-size:11px;color:#fbbf24;">FAVORITES</div>
-              <div style="font-size:15px;font-weight:700;color:#fff;margin-top:2px;">我的收藏夹（${favLen} 题）</div>
+              <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">我的收藏夹（${stats.favCount} 题）</div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">重点易混题速览与专项巩固</div>
             </div>
             <span class="mono" style="color:#fbbf24;font-size:18px;">→</span>
@@ -1261,7 +1112,7 @@
               ? `<button class="quick-card" data-action="switch-mode" data-mode="mock">
                   <div>
                     <div class="mono" style="font-size:11px;color:var(--ch-accent);">MOCK EXAM</div>
-                    <div style="font-size:15px;font-weight:700;color:#fff;margin-top:2px;">考前全真模拟考</div>
+                    <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">考前全真模拟考</div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">单选+判断倒计时 · 错题自动入册</div>
                   </div>
                   <span class="mono" style="color:var(--ch-accent);font-size:18px;">→</span>
@@ -1269,7 +1120,7 @@
               : `<button class="quick-card" data-action="switch-channel" data-channel="exam">
                   <div>
                     <div class="mono" style="font-size:11px;color:#f59e0b;">CH.01 // EXAM CORE</div>
-                    <div style="font-size:15px;font-weight:700;color:#fff;margin-top:2px;">切回期末主信道</div>
+                    <div style="font-size:15.5px;font-weight:700;color:#fff;margin-top:2px;">切回期末主信道</div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">单选 + 判断 310 题期末必考区</div>
                   </div>
                   <span class="mono" style="color:#f59e0b;font-size:18px;">→</span>
@@ -1289,12 +1140,10 @@
             : ""
         }
 
-        <!-- Chapter Selection Grid right on Home -->
+        <!-- Chapter Selection Grid -->
         <section>
           <div class="home-section-head">
-            <div>
-              <span class="mono" style="font-size:12px;color:var(--ch-accent);font-weight:700;">CHAPTERS // 选择章节专项刷题</span>
-            </div>
+            <span class="mono" style="font-size:12px;color:var(--ch-accent);font-weight:700;">CHAPTERS // 选择章节专项刷题</span>
           </div>
           ${renderChaptersOverview()}
         </section>
@@ -1302,9 +1151,61 @@
     `;
   }
 
+  function renderSettingsModal() {
+    if (!ui.showSettings) return "";
+    const s = state.settings;
+    return `
+      <div class="modal-backdrop" data-action="close-settings-backdrop">
+        <div class="modal-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);">
+            <strong class="mono">SYSTEM CONFIG & BACKUP</strong>
+            <button class="icon-btn" data-action="close-settings">✕</button>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div style="font-weight:600;">答对自动切下一题</div>
+              <div style="font-size:12px;color:var(--text-muted);">答对后短暂停留即切题（答错始终停留看解析）</div>
+            </div>
+            <input type="checkbox" ${s.autoNextOnCorrect ? "checked" : ""} data-action="toggle-autonext" style="width:18px;height:18px;cursor:pointer;" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div style="font-weight:600;">随机打乱选项顺序</div>
+              <div style="font-size:12px;color:var(--text-muted);">防止死记 ABCD 位置，真正记住知识点</div>
+            </div>
+            <input type="checkbox" ${s.shuffleOptions ? "checked" : ""} data-action="toggle-shuffle" style="width:18px;height:18px;cursor:pointer;" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div style="font-weight:600;">错题重刷答对后自动移出错题册</div>
+              <div style="font-size:12px;color:var(--text-muted);">关闭时可手动点击「已掌握 · 移出错题册」</div>
+            </div>
+            <input type="checkbox" ${s.autoRemoveWrongOnCorrect ? "checked" : ""} data-action="toggle-autoremove-wrong" style="width:18px;height:18px;cursor:pointer;" />
+          </div>
+
+          <div style="padding-top:14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-ghost" data-action="export-json">导出进度 JSON</button>
+              <label class="btn-ghost" style="cursor:pointer;">
+                导入进度 JSON
+                <input type="file" accept=".json" id="import-json-input" style="display:none;" />
+              </label>
+            </div>
+            <button class="btn-ghost" style="color:var(--sig-err);border-color:rgba(239,68,68,0.4);" data-action="reset-channel">
+              清空当前信道
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function render() {
     document.body.dataset.channel = ui.channel;
-    const stats = EB.getChannelStats(state, ui.channel, getChannelQuestions());
+    const stats = STORE.getChannelStats(state, ui.channel, getChannelQuestions());
 
     let mainBody = "";
     if (ui.mode === "home") {
@@ -1315,10 +1216,8 @@
       mainBody = renderNotebookView("favorites");
     } else if (ui.mode === "mock" && ui.channel === "exam") {
       mainBody = renderMockExam();
-    } else if (ui.mode === "chapters" && ui.session.source !== "chapter") {
-      mainBody = `<div class="workspace-grid">${renderChaptersOverview()}${renderSidebar(stats, null)}</div>`;
     } else {
-      mainBody = `<div class="workspace-grid">${renderQuestionDeck(stats)}${renderSidebar(stats, currentQuestion())}</div>`;
+      mainBody = `<div class="workspace-grid">${renderQuestionDeck()}${renderSidebar(stats, currentQuestion())}</div>`;
     }
 
     document.getElementById("app").innerHTML = `
@@ -1330,7 +1229,6 @@
       ${renderSettingsModal()}
     `;
 
-    // Bind dynamic listeners that don't bubble cleanly
     const noteEl = document.getElementById("note-textarea");
     if (noteEl) {
       noteEl.addEventListener("input", (e) => handleNoteInput(e.target.dataset.qid, e.target.value));
@@ -1360,9 +1258,8 @@
       try {
         const parsed = JSON.parse(reader.result);
         if (!parsed.progress || !parsed.progress.exam) throw new Error("Invalid format");
-        state = { ...EB.defaultState(), ...parsed };
-        EB.saveState(state);
-        startEbbinghausSession();
+        state = { ...STORE.defaultState(), ...parsed };
+        STORE.saveState(state);
         ui.showSettings = false;
         showToast("备份导入成功！");
         render();
@@ -1388,7 +1285,7 @@
         stopMockTimer();
         ui.channel = ch;
         ui.mode = "home";
-        startEbbinghausSession();
+        ui.wrongFilterChapter = "all";
         render();
         break;
       }
@@ -1397,34 +1294,22 @@
         ui.mode = "home";
         render();
         break;
-      case "start-mixed-ebbinghaus":
-        ui.mode = "ebbinghaus";
-        startEbbinghausSession();
+      case "start-mixed-unseen":
+        ui.mode = "mixed";
+        startMixedSession(true);
         render();
         break;
       case "start-mixed-random":
-        ui.mode = "ebbinghaus";
-        startRandomMixedSession();
+        ui.mode = "mixed";
+        startMixedSession(false);
         render();
         break;
       case "switch-mode": {
         const m = target.dataset.mode;
         if (m !== "mock") stopMockTimer();
         ui.mode = m;
-        if (m === "ebbinghaus") {
-          startEbbinghausSession();
-        } else if (m === "chapters") {
-          ui.session.source = "ebbinghaus";
-        } else if (m === "mock") {
-          ui.mock.phase = "setup";
-        }
-        render();
-        break;
-      }
-      case "toggle-rhythm": {
-        state.settings.rhythm = state.settings.rhythm === "normal" ? "sprint" : "normal";
-        EB.saveState(state);
-        showToast(`已切换至 ${EB.getSchedule(state).label}`);
+        if (m === "mixed") startMixedSession(true);
+        else if (m === "mock") ui.mock.phase = "setup";
         render();
         break;
       }
@@ -1439,25 +1324,30 @@
         break;
       case "toggle-autonext":
         state.settings.autoNextOnCorrect = target.checked;
-        EB.saveState(state);
+        STORE.saveState(state);
         break;
       case "toggle-shuffle":
         state.settings.shuffleOptions = target.checked;
-        EB.saveState(state);
-        if (!ui.session.submitted) {
+        STORE.saveState(state);
+        if (!ui.session.submitted && currentQuestion()) {
           ui.session.displayOptions = prepareDisplayOptions(currentQuestion());
+          ui.session.optionsCache[ui.session.cursor] = ui.session.displayOptions;
         }
         render();
+        break;
+      case "toggle-autoremove-wrong":
+        state.settings.autoRemoveWrongOnCorrect = target.checked;
+        STORE.saveState(state);
         break;
       case "export-json":
         handleExportJson();
         break;
       case "reset-channel":
-        if (confirm(`确认清空当前「${ui.channel === "exam" ? "CH.01 期末主信道" : "CH.02 多选沙盒"}」的全部记忆进度吗？`)) {
+        if (confirm(`确认清空当前「${ui.channel === "exam" ? "CH.01 期末主信道" : "CH.02 多选沙盒"}」的全部刷题进度吗？`)) {
           state.progress[ui.channel] = {};
-          EB.saveState(state);
-          startEbbinghausSession();
+          STORE.saveState(state);
           ui.showSettings = false;
+          ui.mode = "home";
           showToast("当前信道进度已清空");
           render();
         }
@@ -1465,7 +1355,7 @@
       case "toggle-star": {
         const qid = target.dataset.qid;
         if (!qid) break;
-        const starred = EB.toggleFavorite(state, qid);
+        const starred = STORE.toggleFavorite(state, qid);
         showToast(starred ? "★ 已加入收藏夹" : "已取消收藏");
         render();
         break;
@@ -1473,11 +1363,19 @@
       case "remove-wrong": {
         const qid = target.dataset.qid;
         if (!qid) break;
-        EB.removeFromWrongBook(state, qid);
+        STORE.removeFromWrongBook(state, qid);
         showToast("已从错题册移出");
         render();
         break;
       }
+      case "set-wrong-chapter":
+        ui.wrongFilterChapter = target.dataset.val;
+        render();
+        break;
+      case "set-wrong-sort":
+        ui.wrongSort = target.dataset.val;
+        render();
+        break;
       case "drill-notebook":
         startNotebookDrill(target.dataset.kind);
         break;
@@ -1487,18 +1385,11 @@
       case "submit-multi":
         evaluateCurrentAnswer();
         break;
-      case "tune":
-        handleFineTune(target.dataset.kind);
-        break;
       case "next-q":
         moveQuestion(1);
         break;
       case "prev-q":
         moveQuestion(-1);
-        break;
-      case "reload-ebbinghaus":
-        startEbbinghausSession();
-        render();
         break;
       case "set-filter-type":
         ui.session.filterType = target.dataset.val;
@@ -1511,11 +1402,6 @@
       case "open-chapter":
         ui.mode = "chapters";
         startChapterSession(target.dataset.chapter || null);
-        render();
-        break;
-      case "back-chapters":
-        ui.mode = "home";
-        ui.session.source = "ebbinghaus";
         render();
         break;
       case "start-mock": {
@@ -1547,7 +1433,7 @@
         render();
         break;
       case "submit-mock":
-        if (confirm("确认现在交卷并判分吗？未答题目将按错题处理并推入艾宾浩斯队列。")) {
+        if (confirm("确认现在交卷并判分吗？未答题目将按错题收录进错题册。")) {
           submitMockExam(false);
         }
         break;
@@ -1557,11 +1443,6 @@
         break;
       case "mock-review-filter":
         ui.mock.reviewFilter = target.dataset.val;
-        render();
-        break;
-      case "go-review-wrongs":
-        ui.mode = "ebbinghaus";
-        startEbbinghausSession();
         render();
         break;
     }
@@ -1582,8 +1463,7 @@
       return;
     }
 
-    // Active question deck shortcuts
-    if (ui.mode === "ebbinghaus" || (ui.mode === "chapters" && ui.session.source === "chapter")) {
+    if (ui.mode === "mixed" || ui.mode === "chapters") {
       const q = currentQuestion();
       if (!q) return;
       const key = e.key.toUpperCase();
@@ -1596,7 +1476,7 @@
       }
       if (key === "S") {
         e.preventDefault();
-        const starred = EB.toggleFavorite(state, q.id);
+        const starred = STORE.toggleFavorite(state, q.id);
         showToast(starred ? "★ 已加入收藏夹" : "已取消收藏");
         render();
         return;
@@ -1626,22 +1506,12 @@
             evaluateCurrentAnswer();
           }
         }
-      } else {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          moveQuestion(1);
-        } else if (key === "Q" && ui.session.isCorrect) {
-          e.preventDefault();
-          handleFineTune("lucky");
-        } else if (key === "E" && ui.session.isCorrect) {
-          e.preventDefault();
-          handleFineTune("easy");
-        }
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        moveQuestion(1);
       }
     }
   });
 
-  // Boot
-  startEbbinghausSession();
   render();
 })();
