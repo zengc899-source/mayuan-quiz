@@ -42,6 +42,8 @@
         multi: {}, // qid -> { stage, dueAt, lastReviewedAt, correctCount, wrongCount, lapses }
       },
       notes: {}, // qid -> string
+      favorites: {}, // qid -> timestamp
+      wrongBook: {}, // qid -> { count, lastWrongAt }
       mockHistory: [], // { ts, total, correct, score, durationSec }
       dailyStats: {}, // "YYYY-MM-DD" -> { exam: n, multi: n }
     };
@@ -53,7 +55,7 @@
       if (!raw) return defaultState();
       const parsed = JSON.parse(raw);
       const base = defaultState();
-      return {
+      const merged = {
         ...base,
         ...parsed,
         settings: { ...base.settings, ...(parsed.settings || {}) },
@@ -62,9 +64,25 @@
           multi: (parsed.progress && parsed.progress.multi) || {},
         },
         notes: parsed.notes || {},
+        favorites: parsed.favorites || {},
+        wrongBook: parsed.wrongBook || {},
         mockHistory: Array.isArray(parsed.mockHistory) ? parsed.mockHistory : [],
         dailyStats: parsed.dailyStats || {},
       };
+      // One-time backfill of wrongBook from existing progress if wrongBook wasn't saved before
+      if (!parsed.wrongBook) {
+        ["exam", "multi"].forEach((ch) => {
+          Object.entries(merged.progress[ch]).forEach(([qid, rec]) => {
+            if (rec && rec.wrongCount > 0) {
+              merged.wrongBook[qid] = {
+                count: rec.wrongCount,
+                lastWrongAt: rec.lastReviewedAt || Date.now(),
+              };
+            }
+          });
+        });
+      }
+      return merged;
     } catch (e) {
       return defaultState();
     }
@@ -153,6 +171,11 @@
         wrongCount: prev.wrongCount + 1,
         lapses: prev.lapses + 1,
       };
+      const prevWb = state.wrongBook[qid];
+      state.wrongBook[qid] = {
+        count: (prevWb ? prevWb.count : 0) + 1,
+        lastWrongAt: now,
+      };
     }
 
     // Increment daily stat
@@ -230,8 +253,39 @@
         wrongCount: prev.wrongCount + 1,
         lapses: prev.lapses + 1,
       };
+      const prevWb = state.wrongBook[qid];
+      state.wrongBook[qid] = {
+        count: (prevWb ? prevWb.count : 0) + 1,
+        lastWrongAt: now,
+      };
     });
     saveState(state);
+  }
+
+  function toggleFavorite(state, qid, now = Date.now()) {
+    if (state.favorites[qid]) {
+      delete state.favorites[qid];
+      saveState(state);
+      return false;
+    }
+    state.favorites[qid] = now;
+    saveState(state);
+    return true;
+  }
+
+  function removeFromWrongBook(state, qid) {
+    if (state.wrongBook[qid]) {
+      delete state.wrongBook[qid];
+      saveState(state);
+    }
+  }
+
+  function shuffleInPlace(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
   }
 
   /**
@@ -298,11 +352,13 @@
       }
     }
 
-    due.sort((a, b) => a.stage - b.stage || a.dueAt - b.dueAt);
+    // Shuffle due items within the same stage tier, and fully shuffle unseen items across all chapters
+    shuffleInPlace(due);
+    due.sort((a, b) => a.stage - b.stage);
+    shuffleInPlace(unseen);
     upcoming.sort((a, b) => a.dueAt - b.dueAt);
 
     if (due.length > 0 || unseen.length > 0) {
-      // Interleave: prioritize all due items first, then unseen items
       return {
         queue: [...due.map((x) => x.q), ...unseen],
         dueCount: due.length,
@@ -330,6 +386,8 @@
     recordAnswer,
     fineTuneCorrect,
     injectMockWrongs,
+    toggleFavorite,
+    removeFromWrongBook,
     getChannelStats,
     buildEbbinghausQueue,
   };
