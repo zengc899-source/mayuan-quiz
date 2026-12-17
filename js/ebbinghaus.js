@@ -133,8 +133,6 @@
         count: (prevWb ? prevWb.count : 0) + 1,
         lastWrongAt: now,
       };
-      // Auto-favorite any wrong question everywhere unless user manually unstars it
-      state.favorites[qid] = now;
     }
 
     const tk = todayKey();
@@ -159,8 +157,6 @@
         count: (prevWb ? prevWb.count : 0) + 1,
         lastWrongAt: now,
       };
-      // Auto-favorite mock exam wrong questions too
-      state.favorites[qid] = now;
     });
     saveState(state);
   }
